@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { useEffect, useState } from 'react'
 import {
   DARK_ACCENTS,
@@ -71,6 +72,26 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 const errText = (e: unknown) => {
   const err = e as { name?: string; message?: string }
   return `${err?.name && err.name !== 'Error' ? `${err.name}: ` : ''}${err?.message ?? String(e)}`
+}
+
+const APK_URL = 'https://github.com/GTeofilo/meu-treino/releases/latest/download/meu-treino.apk'
+
+/** Link to the Android app: download on the website, update inside the installed app. */
+function AndroidApp() {
+  const native = Capacitor.isNativePlatform()
+  return (
+    <section className="card card-col">
+      <h2 className="section-title">App Android</h2>
+      <p className="muted small">
+        {native
+          ? 'Para atualizar, baixe a versão mais recente e instale por cima desta. Seus dados são mantidos.'
+          : 'Versão instalável (APK) com os dados guardados no próprio app, fora do Chrome. Os dados não passam sozinhos do site para o app: use Exportar backup aqui e Restaurar backup no app.'}
+      </p>
+      <a className="btn btn-ghost btn-block" href={APK_URL} target="_blank" rel="noreferrer">
+        {native ? 'Baixar a versão mais recente' : 'Baixar o app Android (APK)'}
+      </a>
+    </section>
+  )
 }
 
 /** Theme, accent colour per theme and optional background image. */
@@ -286,6 +307,8 @@ export function More() {
             </button>
           )}
         </section>
+
+        <AndroidApp />
 
         <DbDoctor />
 
