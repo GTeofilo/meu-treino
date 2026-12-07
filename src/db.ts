@@ -40,6 +40,8 @@ export interface Program {
   /** 1 = shown on the home page. Only one program is active at a time. */
   active: 0 | 1
   createdAt: number
+  /** Start of the current phase (kept when only the split changes). Defaults to createdAt. */
+  phaseStart?: number
 }
 
 export interface Workout {

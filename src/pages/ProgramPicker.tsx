@@ -13,6 +13,9 @@ import {
   cardioMinutes,
   fitFor,
   levelSummary,
+  phaseDurationLabel,
+  phaseEnd,
+  phaseMinSessions,
   programLabel,
   type Fit,
   type GoalId,
@@ -31,6 +34,10 @@ export async function adoptProgram(goal: GoalId, split: SplitId, level: Level) {
   await db.transaction('rw', db.programs, db.workouts, async () => {
     // Plain scans instead of index lookups: tolerant of an older/partial schema on the device.
     const old = await db.programs.filter((p) => !!p.active).toArray()
+    // Same goal and level, only another split: the phase keeps counting from where it was.
+    // (Only while that phase is still running; after it ends, a new pick starts a new phase.)
+    const same = old.find((p) => p.goal === goal && p.level === level && now < phaseEnd(p.goal, p.level, p.phaseStart ?? p.createdAt))
+    const phaseStart = same ? (same.phaseStart ?? same.createdAt) : now
     for (const p of old) {
       await db.programs.update(p.id!, { active: 0 })
       // Workouts of the old program go away; sessions keep their own snapshot, so history stays intact.
@@ -43,6 +50,7 @@ export async function adoptProgram(goal: GoalId, split: SplitId, level: Level) {
       label: programLabel(goal, split, level),
       active: 1,
       createdAt: now,
+      phaseStart,
     })) as number
     await db.workouts.bulkAdd(
       built.map((w, order) => ({
@@ -220,6 +228,14 @@ Detalhe: ${err?.name ?? ''} ${err?.message ?? String(e)}`)
                   {cardioMinutes(sum.cardio)} · {sum.cardio.intensity.toLowerCase()} · {sum.cardio.frequency.toLowerCase()}
                   <br />
                   <span className="muted">{sum.cardio.weekly}</span>
+                </dd>
+                <dt>Duração</dt>
+                <dd>
+                  {phaseDurationLabel(goalId, level)}
+                  <br />
+                  <span className="muted">
+                    Mínimo de {phaseMinSessions(goalId, splitId, level)} treinos de segunda a sexta {level === 2 && goalId !== 'adaptacao' ? 'por ciclo' : 'para avançar de fase'}.
+                  </span>
                 </dd>
               </dl>
 

@@ -673,3 +673,66 @@ export function buildProgram(goal: GoalId, splitId: SplitId, rawLevel: Level): B
 export function templateExerciseIds(): string[] {
   return [...new Set(SPLITS.flatMap((s) => s.workouts.flatMap((w) => w.exercises.flatMap((e) => [e.id, e.easy ?? e.id]))))]
 }
+
+/* ------------------------------------------------------------------ */
+/* Phase: how long to stay in a program and when to move on             */
+/* ------------------------------------------------------------------ */
+/*
+ * Duration follows the level time requirements: Fácil until 6 months of training, Médio until
+ * 2 years (6 + 18 months), Difícil in 12-week cycles (a common mesocycle length, ending with a
+ * lighter week). Adaptation phases: 4–8 weeks from zero, shorter when returning.
+ * Calendar days count (weekends and missed days included); the minimum to move on is 75% of
+ * the sessions the split plans per week, counting only sessions done Monday to Friday.
+ */
+
+const DAY = 86400000
+
+/** Planned sessions per week used for the minimum (lower end of each split's range). */
+const SESSIONS_PER_WEEK: Record<SplitId, number> = { A: 2, AB: 2, ABC: 3, ABCD: 3, ABCDE: 4 }
+
+export function phaseEnd(goal: GoalId, level: Level, start: number): number {
+  const l = lvl(level)
+  if (goal === 'adaptacao') return start + [6, 4, 3][l] * 7 * DAY
+  if (l === 2) return start + 12 * 7 * DAY
+  const d = new Date(start)
+  d.setMonth(d.getMonth() + (l === 0 ? 6 : 18))
+  return d.getTime()
+}
+
+export function phaseDurationLabel(goal: GoalId, level: Level): string {
+  const l = lvl(level)
+  if (goal === 'adaptacao') return `${[6, 4, 3][l]} semanas`
+  return l === 0 ? '6 meses' : l === 1 ? '18 meses' : 'ciclos de 12 semanas'
+}
+
+export function phaseMinSessions(goal: GoalId, split: SplitId, level: Level, start = 0): number {
+  const weeks = (phaseEnd(goal, level, start) - start) / (7 * DAY)
+  return Math.ceil(weeks * SESSIONS_PER_WEEK[split] * 0.75)
+}
+
+export function sessionsPerWeekMin(split: SplitId): number {
+  return SESSIONS_PER_WEEK[split]
+}
+
+/** What to do when the phase is complete. `to` is a route to pick the next program. */
+export function nextStep(goal: GoalId, split: SplitId, level: Level): { text: string; to: string; button: string } {
+  const l = lvl(level)
+  if (goal === 'adaptacao') {
+    return l === 0
+      ? { text: 'Adaptação concluída! Agora escolha o seu objetivo (hipertrofia, força, emagrecimento…) no nível Fácil.', to: '/programas', button: 'Escolher objetivo' }
+      : {
+          text: `Retorno concluído! Volte ao seu objetivo no nível em que estava (${l === 1 ? 'Fácil ou Médio' : 'Médio ou Difícil'}).`,
+          to: '/programas',
+          button: 'Escolher objetivo',
+        }
+  }
+  if (l < 2) {
+    const next = LEVELS[l + 1].name
+    return { text: `Fase concluída! O próximo passo recomendado é o nível ${next}.`, to: `/programas/${goal}/${split}`, button: `Ir para o ${next}` }
+  }
+  return {
+    text: 'Ciclo de 12 semanas concluído! Faça 1 semana mais leve (metade das séries, mesma carga) e recomece o ciclo, ou varie a divisão e os exercícios.',
+    to: `/programas/${goal}`,
+    button: 'Variar a divisão',
+  }
+}

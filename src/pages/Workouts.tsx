@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { PageHeader } from '../components/PageHeader'
+import { PhaseCard } from '../components/PhaseCard'
 import { db, type Workout } from '../db'
 import { SPLITS } from '../programs'
 import { dayKey, startOfWeek } from '../session'
@@ -140,6 +141,7 @@ export function Workouts() {
                 </button>
               </div>
             </div>
+            <PhaseCard program={program} />
             <p className="muted small">Ordem sugerida: siga a sequência das letras. O próximo treino fica em destaque.</p>
             <ul className="cards">
               {programWorkouts.map((w) => (

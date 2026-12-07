@@ -1259,3 +1259,30 @@ button.card {
 .db-stuck .btn {
   align-self: flex-start;
 }
+
+.phase {
+  gap: 8px;
+}
+.phase-done {
+  border-color: var(--accent);
+}
+.phase-head,
+.phase-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.phase-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.phase-bar > div {
+  height: 100%;
+  background: var(--muted);
+}
+.phase-bar-sessions > div {
+  background: var(--accent);
+}
