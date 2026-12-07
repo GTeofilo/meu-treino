@@ -102,7 +102,7 @@ export function SplitStep() {
       <main className="page">
         <p className="step">Passo 2 de 3 · Escolha a divisão do treino</p>
         <ul className="cards">
-          {SPLITS.map((s) => {
+          {SPLITS.filter((s) => levelsFor(goalId).some((l) => fitFor(goalId, s.id, l) !== 'no')).map((s) => {
             const rec = levelsFor(goalId).filter((l) => fitFor(goalId, s.id, l) === 'rec').map((l) => levelInfo(goalId, l).name)
             const ok = levelsFor(goalId).filter((l) => fitFor(goalId, s.id, l) === 'ok').map((l) => levelInfo(goalId, l).name)
             return (
@@ -156,6 +156,8 @@ export function LevelStep() {
   }, [])
 
   if (!goal || !split) return <Navigate to="/programas" replace />
+  // Split not suited to this goal at any level (e.g. old link): back to the split list.
+  if (!levelsFor(goalId).some((l) => fitFor(goalId, splitId, l) !== 'no')) return <Navigate to={`/programas/${goalId}`} replace />
 
   const adopt = async (level: Level) => {
     const label = programLabel(goalId, splitId, level)
@@ -187,7 +189,9 @@ Detalhe: ${err?.name ?? ''} ${err?.message ?? String(e)}`)
         <p className="step">{goalId === 'adaptacao' ? 'Passo 3 de 3 · De onde você está começando?' : 'Passo 3 de 3 · Escolha o nível'}</p>
         <p className="muted small">{split.days}</p>
 
-        {levelsFor(goalId).map((level) => {
+        {levelsFor(goalId)
+          .filter((level) => fitFor(goalId, splitId, level) !== 'no')
+          .map((level) => {
           const lv = levelInfo(goalId, level)
           const fit = fitFor(goalId, splitId, level)
           const sum = levelSummary(goalId, level)
@@ -257,7 +261,7 @@ Detalhe: ${err?.name ?? ''} ${err?.message ?? String(e)}`)
                 disabled={busy}
                 onClick={() => adopt(level)}
               >
-                {fit === 'no' ? 'Usar mesmo assim' : 'Usar este treino'}
+                Usar este treino
               </button>
             </section>
           )

@@ -118,9 +118,27 @@ export function Workouts() {
                 <h2 className="program-title">{program.label}</h2>
                 {split && <p className="muted small">{split.days}</p>}
               </div>
-              <Link className="btn btn-ghost btn-sm" to={`/programas/${program.goal}/${program.split}`}>
-                Trocar
-              </Link>
+              <div className="page-actions">
+                <Link className="btn btn-ghost btn-sm" to={`/programas/${program.goal}/${program.split}`}>
+                  Trocar
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={async () => {
+                    if (
+                      !confirm(
+                        `Encerrar o programa ${program.label}?\n\nEle sai da tela inicial, mas nada é apagado: o histórico de cargas e de dias treinados continua guardado.`,
+                      )
+                    )
+                      return
+                    // Only deactivate: its workouts and sessions stay in the database.
+                    await db.programs.update(program.id!, { active: 0 })
+                  }}
+                >
+                  Encerrar
+                </button>
+              </div>
             </div>
             <p className="muted small">Ordem sugerida: siga a sequência das letras. O próximo treino fica em destaque.</p>
             <ul className="cards">
