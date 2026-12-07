@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { ensureDbResponsive } from './db'
 import { ExerciseDetail } from './pages/ExerciseDetail'
 import { ExerciseForm } from './pages/ExerciseForm'
 import { Exercises } from './pages/Exercises'
@@ -31,6 +33,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <DbWatchdog />
       <Routes>
         <Route path="/" element={<Workouts />} />
         <Route path="/treinos/novo" element={<WorkoutEdit key="novo" />} />
@@ -67,4 +70,40 @@ export default function App() {
 /** Fresh editor state for each workout (never reuse another workout's unsaved form). */
 function WorkoutEditById() {
   return <WorkoutEdit key={useParams().id} />
+}
+
+/**
+ * Checks the on-device database when the app opens or comes back to the front.
+ * Recovers on its own when it can; otherwise explains how to unlock it.
+ */
+function DbWatchdog() {
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    let running = false
+    const check = async () => {
+      if (running || document.visibilityState !== 'visible') return
+      running = true
+      const ok = await ensureDbResponsive()
+      running = false
+      setStuck(!ok)
+      if (ok && stuck) location.reload()
+    }
+    check()
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [stuck])
+
+  if (!stuck) return null
+  return (
+    <div className="db-stuck" role="alert">
+      <strong>Os dados do app travaram no Chrome</strong>
+      <span>
+        Para destravar: Configurações do Android → Apps → Chrome → <b>Forçar parada</b>. Depois abra o Meu Treino de novo. Seus dados
+        não são perdidos.
+      </span>
+      <button type="button" className="btn btn-sm" onClick={() => location.reload()}>
+        Tentar de novo
+      </button>
+    </div>
+  )
 }

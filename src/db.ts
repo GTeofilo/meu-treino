@@ -92,7 +92,8 @@ export interface SetLog {
   at: number
 }
 
-export const db = new Dexie('meu-treino') as Dexie & {
+// 'relaxed' commits sooner on Chrome: less time spent mid-transaction if the app is killed.
+export const db = new Dexie('meu-treino', { chromeTransactionDurability: 'relaxed' }) as Dexie & {
   exercises: EntityTable<Exercise, 'id'>
   programs: EntityTable<Program, 'id'>
   workouts: EntityTable<Workout, 'id'>
@@ -160,3 +161,43 @@ db.open().catch((e: { name?: string; message?: string }) => {
   console.error(e)
   alert(`Não foi possível abrir os dados do app.\n\nDetalhe: ${e?.name ?? ''} ${e?.message ?? String(e)}`)
 })
+
+/*
+ * Android Chrome can keep a frozen/killed page's database connection alive and
+ * leave every later open hanging until Chrome is force-stopped. Close the
+ * connection whenever the page is hidden, frozen or unloaded (pending writes
+ * still finish), and reopen it when the page comes back.
+ */
+function pauseDb() {
+  if (db.isOpen()) db.close({ disableAutoOpen: false })
+}
+function resumeDb() {
+  if (!db.isOpen()) db.open().catch(() => {})
+}
+document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? pauseDb() : resumeDb()))
+window.addEventListener('pagehide', pauseDb)
+document.addEventListener('freeze', pauseDb)
+window.addEventListener('pageshow', resumeDb)
+document.addEventListener('resume', resumeDb)
+
+/** true when a tiny read finishes within `ms`. */
+async function respondsWithin(ms: number) {
+  return Promise.race([
+    db.exercises.limit(1).count().then(
+      () => true,
+      () => false,
+    ),
+    new Promise<boolean>((r) => setTimeout(() => r(false), ms)),
+  ])
+}
+
+/**
+ * Checks the database still answers; if not, drops the connection and opens a
+ * new one. Returns false when it stays stuck (only a Chrome restart helps then).
+ */
+export async function ensureDbResponsive(): Promise<boolean> {
+  if (await respondsWithin(4000)) return true
+  db.close({ disableAutoOpen: false })
+  await Promise.race([db.open().catch(() => {}), new Promise((r) => setTimeout(r, 4000))])
+  return respondsWithin(4000)
+}
