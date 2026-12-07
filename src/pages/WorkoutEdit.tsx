@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ExercisePicker } from '../components/ExercisePicker'
 import { ExerciseThumb } from '../components/ExerciseMedia'
@@ -38,7 +38,7 @@ export function WorkoutEdit() {
     if (workoutId == null) return
     db.workouts.get(workoutId).then((w) => {
       if (!w) return navigate('/', { replace: true })
-      setName(w.name)
+      setName(w.name === 'Treino sem nome' ? '' : w.name)
       setItems(w.items)
       setCardio(w.cardio)
       setLoaded(true)
@@ -62,17 +62,34 @@ export function WorkoutEdit() {
     setPicking(false)
   }
 
-  const save = async () => {
-    const finalName = name.trim() || 'Treino sem nome'
-    if (workoutId == null) {
-      const last = await db.workouts.orderBy('order').last()
-      await db.workouts.add({ name: finalName, items, cardio, order: (last?.order ?? 0) + 1, createdAt: Date.now() })
-    } else {
-      await db.workouts.update(workoutId, { name: finalName, items, cardio })
-      return navigate(`/treinos/${workoutId}`, { replace: true })
+  /**
+   * Every change is saved right away, so nothing is lost when leaving the page
+   * (opening an exercise, refreshing, closing the app). A new workout is created
+   * as soon as it has its first exercise.
+   */
+  const firstRun = useRef(true)
+  const creating = useRef(false)
+  useEffect(() => {
+    if (!loaded) return
+    if (firstRun.current) {
+      firstRun.current = false
+      return
     }
-    navigate('/')
-  }
+    const finalName = name.trim() || 'Treino sem nome'
+    if (workoutId != null) {
+      db.workouts.update(workoutId, { name: finalName, items, cardio })
+      return
+    }
+    if (creating.current || items.length === 0) return
+    creating.current = true
+    ;(async () => {
+      const last = await db.workouts.orderBy('order').last()
+      const newId = await db.workouts.add({ name: finalName, items, cardio, order: (last?.order ?? 0) + 1, createdAt: Date.now() })
+      navigate(`/treinos/${newId}/editar`, { replace: true })
+    })()
+  }, [loaded, name, items, cardio, workoutId, navigate])
+
+  const done = () => navigate(workoutId != null ? `/treinos/${workoutId}` : '/', { replace: true })
 
   const remove = async () => {
     if (workoutId == null || !confirm(`Excluir o treino “${name}”? O histórico de cargas é mantido.`)) return
@@ -88,12 +105,22 @@ export function WorkoutEdit() {
         title={isNew ? 'Novo treino' : 'Editar treino'}
         back
         actions={
-          <button type="button" className="btn btn-primary btn-sm" onClick={save}>
-            Salvar
+          <button type="button" className="btn btn-primary btn-sm" onClick={done}>
+            Concluir
           </button>
         }
       />
       <main className="page">
+        {isNew && (
+          <Link className="card cta" to="/programas">
+            <span className="card-body">
+              <span className="card-title">Prefere um treino pronto?</span>
+              <span className="muted small">Escolha o objetivo, a divisão (A, AB, ABC…) e o seu nível.</span>
+            </span>
+            <span className="chev">›</span>
+          </Link>
+        )}
+        <p className="muted small">As alterações são salvas automaticamente.</p>
         <label className="field">
           <span>Nome do treino</span>
           <input
@@ -191,11 +218,11 @@ export function WorkoutEdit() {
             <div className="item-fields">
               <label>
                 <span>Mín. (min)</span>
-                <input className="input" inputMode="numeric" value={cardio.min || ''} onChange={(e) => setCardio({ ...cardio, min: Number(e.target.value.replace(/D/g, '')) || 0 })} />
+                <input className="input" inputMode="numeric" value={cardio.min || ''} onChange={(e) => setCardio({ ...cardio, min: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
               </label>
               <label>
                 <span>Máx. (min)</span>
-                <input className="input" inputMode="numeric" value={cardio.max || ''} onChange={(e) => setCardio({ ...cardio, max: Number(e.target.value.replace(/D/g, '')) || 0 })} />
+                <input className="input" inputMode="numeric" value={cardio.max || ''} onChange={(e) => setCardio({ ...cardio, max: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
               </label>
               <label>
                 <span>Intensidade</span>

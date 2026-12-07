@@ -1,4 +1,4 @@
-import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { ExerciseDetail } from './pages/ExerciseDetail'
 import { ExerciseForm } from './pages/ExerciseForm'
 import { Exercises } from './pages/Exercises'
@@ -33,9 +33,9 @@ export default function App() {
     <div className="app">
       <Routes>
         <Route path="/" element={<Workouts />} />
-        <Route path="/treinos/novo" element={<WorkoutEdit />} />
+        <Route path="/treinos/novo" element={<WorkoutEdit key="novo" />} />
         <Route path="/treinos/:id" element={<WorkoutView />} />
-        <Route path="/treinos/:id/editar" element={<WorkoutEdit />} />
+        <Route path="/treinos/:id/editar" element={<WorkoutEditById />} />
         <Route path="/programas" element={<GoalStep />} />
         <Route path="/programas/:goal" element={<SplitStep />} />
         <Route path="/programas/:goal/:split" element={<LevelStep />} />
@@ -62,4 +62,9 @@ export default function App() {
       )}
     </div>
   )
+}
+
+/** Fresh editor state for each workout (never reuse another workout's unsaved form). */
+function WorkoutEditById() {
+  return <WorkoutEdit key={useParams().id} />
 }
