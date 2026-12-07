@@ -150,7 +150,7 @@ export function Workouts() {
 
         <section>
           <div className="section-row">
-            <h2 className="section-title">Treinos personalizados</h2>
+            <h2 className="section-title">Novo treino</h2>
             <Link className="btn btn-ghost btn-sm" to="/treinos/novo">
               + Novo
             </Link>
