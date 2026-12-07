@@ -67,7 +67,13 @@ function WorkoutCard({ w, last, next }: { w: Workout; last?: number; next?: bool
 
 export function Workouts() {
   // null = no active program; undefined = still loading
-  const program = useLiveQuery(async () => (await db.programs.where('active').equals(1).first()) ?? null, [])
+  const program = useLiveQuery(async () => {
+    try {
+      return (await db.programs.filter((p) => !!p.active).first()) ?? null
+    } catch {
+      return null
+    }
+  }, [])
   const workouts = useLiveQuery(() => db.workouts.orderBy('order').toArray(), [])
   const active = useLiveQuery(() => db.sessions.filter((s) => !s.finishedAt).first(), [])
   const lastDone = useLiveQuery(async () => {
@@ -92,7 +98,14 @@ export function Workouts() {
 
   return (
     <>
-      <PageHeader title="Meus treinos" />
+      <PageHeader
+        title="Meus treinos"
+        actions={
+          <Link className="btn btn-primary btn-sm" to="/programas">
+            Treinos prontos
+          </Link>
+        }
+      />
       <main className="page">
         {active && (
           <Link className="banner" to={`/sessao/${active.id}`}>
@@ -105,7 +118,7 @@ export function Workouts() {
 
         <WeekStrip />
 
-        {program === undefined ? null : program ? (
+        {program ? (
           <section className="program">
             <div className="program-head">
               <div>
