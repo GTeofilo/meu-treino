@@ -43,6 +43,53 @@ export const LEVELS: { name: string; time: string; requirement: string }[] = [
   },
 ]
 
+export interface LevelInfo {
+  name: string
+  /** Heading of the warning box, e.g. "⏱ Tempo de academia recomendado: …". */
+  heading: string
+  requirement: string
+}
+
+/**
+ * Adaptation is for starting out or coming back after a break, so its options are
+ * "where you are coming from" instead of training levels. People who trained before
+ * regain faster ("muscle memory"), so their phase is shorter and a bit heavier.
+ * Uses levels 0–2 (prescriptions below are indexed the same way).
+ */
+const ADAPTATION_LEVELS: LevelInfo[] = [
+  {
+    name: 'Começando do zero',
+    heading: '⏱ Para quem nunca treinou ou treina há menos de 6 meses',
+    requirement:
+      'Cargas leves e foco em aprender os movimentos. Use por 4 a 8 semanas e depois troque para o seu objetivo (hipertrofia, força…) no nível Iniciante.',
+  },
+  {
+    name: 'Retorno: treinava até 2 anos',
+    heading: '⏱ Para quem parou depois de 6 meses a 2 anos de treino',
+    requirement:
+      'Volta ao ritmo sem pressa: carga moderada, sempre com repetições sobrando. Use por 3 a 4 semanas e depois volte ao seu objetivo no nível em que estava.',
+  },
+  {
+    name: 'Retorno: treinava 2 anos ou mais',
+    heading: '⏱ Para quem parou depois de 2 anos ou mais de treino',
+    requirement:
+      'A “memória muscular” faz a força voltar rápido, mas tendões e articulações precisam de algumas semanas. Use por 2 a 3 semanas e depois volte ao seu objetivo no nível em que estava (Avançado ou Avançado 2).',
+  },
+]
+
+const ALL_LEVELS: Level[] = [0, 1, 2, 3]
+
+/** Options offered for a goal (adaptation has 3, the others 4). */
+export function levelsFor(goal: GoalId): Level[] {
+  return goal === 'adaptacao' ? [0, 1, 2] : ALL_LEVELS
+}
+
+export function levelInfo(goal: GoalId, level: Level): LevelInfo {
+  if (goal === 'adaptacao') return ADAPTATION_LEVELS[Math.min(level, 2)]
+  const lv = LEVELS[level]
+  return { name: lv.name, heading: `⏱ Tempo de academia recomendado: ${lv.time}`, requirement: lv.requirement }
+}
+
 export const GOALS: { id: GoalId; name: string; description: string }[] = [
   {
     id: 'adaptacao',
@@ -101,9 +148,9 @@ const P = (C: [number, string, number], I: [number, string, number], K: [number,
 const PRESCRIPTIONS: Record<GoalId, [Prescription, Prescription, Prescription, Prescription]> = {
   adaptacao: [
     P([2, '15', 60], [2, '15', 45], [2, 45], 'Carga leve: termine cada série sentindo que faria mais 4 a 5 repetições. O foco é a técnica.'),
-    P([2, '12-15', 60], [2, '15', 45], [2, 45], 'Carga leve: termine cada série sentindo que faria mais 4 repetições.'),
-    P([3, '12-15', 60], [2, '15', 45], [2, 45], 'Carga moderada: termine cada série com 3 a 4 repetições sobrando.'),
-    P([3, '12', 75], [3, '12-15', 60], [3, 45], 'Carga moderada: termine cada série com 3 repetições sobrando. Use esta fase para voltar ao ritmo antes de subir de nível.'),
+    P([3, '12-15', 60], [2, '15', 45], [2, 45], 'Carga moderada: termine cada série com 3 a 4 repetições sobrando. Suba a carga aos poucos, semana a semana.'),
+    P([3, '12', 75], [3, '12-15', 60], [3, 45], 'Carga moderada: termine cada série com 3 repetições sobrando, mesmo que pareça fácil. Não tente bater recordes nesta fase.'),
+    P([3, '12', 75], [3, '12-15', 60], [3, 45], 'Carga moderada: termine cada série com 3 repetições sobrando.'),
   ],
   hipertrofia: [
     P([3, '10-12', 90], [2, '12-15', 60], [2, 45], 'Termine cada série sentindo que faria mais 3 repetições. Nada de ir até a falha nesta fase.'),
@@ -166,8 +213,8 @@ const C = (min: number, max: number, intensity: CardioPlan['intensity'], modalit
 export const CARDIO_RX: Record<GoalId, [CardioPlan, CardioPlan, CardioPlan, CardioPlan]> = {
   adaptacao: [
     C(10, 15, 'Leve', LOW_IMPACT, 'Em todos os treinos', 'Comece leve e aumente aos poucos até chegar a 150 min por semana de atividade moderada (meta de saúde da OMS).'),
-    C(15, 20, 'Leve', LOW_IMPACT, 'Em todos os treinos', 'Aumente aos poucos rumo a 150 min por semana de atividade moderada.'),
     C(15, 20, 'Moderado', LOW_IMPACT, 'Em todos os treinos', 'Cerca de 60 a 100 min por semana, somando com caminhadas no dia a dia.'),
+    C(20, 25, 'Moderado', ANY, 'Em todos os treinos', 'Cerca de 80 a 120 min por semana.'),
     C(20, 25, 'Moderado', ANY, 'Em todos os treinos', 'Cerca de 80 a 120 min por semana.'),
   ],
   hipertrofia: [
@@ -573,6 +620,8 @@ const GOAL_CAP: Record<GoalId, Partial<Record<SplitId, Fit>>> = {
 const RANK: Record<Fit, number> = { no: 0, ok: 1, rec: 2 }
 
 export function fitFor(goal: GoalId, split: SplitId, level: Level): Fit {
+  // Adaptation: full body or AB fits every starting point (short phase, moderate volume).
+  if (goal === 'adaptacao') return split === 'A' || split === 'AB' ? 'rec' : 'no'
   const base = SPLIT_FIT[split][level]
   const cap = GOAL_CAP[goal][split] ?? 'rec'
   return RANK[cap] < RANK[base] ? cap : base
@@ -594,7 +643,7 @@ export interface BuiltWorkout {
 }
 
 export function programLabel(goal: GoalId, split: SplitId, level: Level) {
-  return `${split} · ${GOALS.find((g) => g.id === goal)!.name} · ${LEVELS[level].name}`
+  return `${split} · ${GOALS.find((g) => g.id === goal)!.name} · ${levelInfo(goal, level).name}`
 }
 
 export function buildProgram(goal: GoalId, splitId: SplitId, level: Level): BuiltWorkout[] {

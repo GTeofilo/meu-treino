@@ -6,7 +6,8 @@ import { db } from '../db'
 import {
   FIT_LABEL,
   GOALS,
-  LEVELS,
+  levelInfo,
+  levelsFor,
   SPLITS,
   buildProgram,
   cardioMinutes,
@@ -19,7 +20,6 @@ import {
   type SplitId,
 } from '../programs'
 
-const ALL_LEVELS: Level[] = [0, 1, 2, 3]
 
 function FitBadge({ fit }: { fit: Fit }) {
   return <span className={`badge badge-${fit}`}>{FIT_LABEL[fit]}</span>
@@ -103,7 +103,7 @@ export function SplitStep() {
         <p className="step">Passo 2 de 3 · Escolha a divisão do treino</p>
         <ul className="cards">
           {SPLITS.map((s) => {
-            const rec = ALL_LEVELS.filter((l) => fitFor(goalId, s.id, l) === 'rec').map((l) => LEVELS[l].name)
+            const rec = levelsFor(goalId).filter((l) => fitFor(goalId, s.id, l) === 'rec').map((l) => levelInfo(goalId, l).name)
             return (
               <li key={s.id}>
                 <Link className="card choice" to={`/programas/${goalId}/${s.id}`}>
@@ -113,7 +113,11 @@ export function SplitStep() {
                     <span className="small">{s.days}</span>
                     <span className="muted small">{s.description}</span>
                     <span className={`small ${rec.length ? 'ok-text' : 'warn-text'}`}>
-                      {rec.length ? `Recomendado para: ${rec.join(', ')}` : `Não recomendado para ${goal.name.toLowerCase()}`}
+                      {rec.length === 0
+                        ? `Não recomendado para ${goal.name.toLowerCase()}`
+                        : goalId === 'adaptacao' && rec.length === levelsFor(goalId).length
+                          ? 'Recomendado para quem está começando ou voltando'
+                          : `Recomendado para: ${rec.join(', ')}`}
                     </span>
                   </span>
                   <span className="chev">›</span>
@@ -177,11 +181,11 @@ Detalhe: ${err?.name ?? ''} ${err?.message ?? String(e)}`)
     <>
       <PageHeader title={`${split.id} · ${goal.name}`} back={`/programas/${goalId}`} />
       <main className="page">
-        <p className="step">Passo 3 de 3 · Escolha o nível</p>
+        <p className="step">{goalId === 'adaptacao' ? 'Passo 3 de 3 · De onde você está começando?' : 'Passo 3 de 3 · Escolha o nível'}</p>
         <p className="muted small">{split.days}</p>
 
-        {ALL_LEVELS.map((level) => {
-          const lv = LEVELS[level]
+        {levelsFor(goalId).map((level) => {
+          const lv = levelInfo(goalId, level)
           const fit = fitFor(goalId, splitId, level)
           const sum = levelSummary(goalId, level)
           const preview = open === level ? buildProgram(goalId, splitId, level) : null
@@ -193,7 +197,7 @@ Detalhe: ${err?.name ?? ''} ${err?.message ?? String(e)}`)
               </div>
 
               <div className="warn">
-                <strong>⏱ Tempo de academia recomendado: {lv.time}</strong>
+                <strong>{lv.heading}</strong>
                 <span>{lv.requirement}</span>
               </div>
 
