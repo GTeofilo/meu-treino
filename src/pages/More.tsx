@@ -55,6 +55,83 @@ async function importBackup(file: File): Promise<string> {
   return `Backup restaurado: ${data.workouts?.length ?? 0} treinos, ${data.sessions?.length ?? 0} sessões.`
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`sem resposta em ${ms / 1000} s`)), ms))])
+}
+
+const errText = (e: unknown) => {
+  const err = e as { name?: string; message?: string }
+  return `${err?.name && err.name !== 'Error' ? `${err.name}: ` : ''}${err?.message ?? String(e)}`
+}
+
+/** Checks whether the on-device database reads and writes, and offers a clean restart. */
+function DbDoctor() {
+  const [lines, setLines] = useState<string[]>([])
+  const [running, setRunning] = useState(false)
+  const version = new URL(import.meta.url).pathname.split('/').pop()
+
+  const test = async () => {
+    setRunning(true)
+    const out: string[] = []
+    const t0 = performance.now()
+    try {
+      const [ex, pr, wk] = await withTimeout(Promise.all([db.exercises.count(), db.programs.count(), db.workouts.count()]), 5000)
+      out.push(`✓ Leitura ok (${Math.round(performance.now() - t0)} ms): ${ex} exercícios, ${pr} programas, ${wk} treinos`)
+    } catch (e) {
+      out.push(`✗ Leitura falhou: ${errText(e)}`)
+    }
+    const t1 = performance.now()
+    try {
+      await withTimeout(
+        db.transaction('rw', db.programs, db.workouts, async () => {
+          const id = await db.programs.add({ goal: 'adaptacao', split: 'A', level: 0, label: 'teste', active: 0, createdAt: Date.now() })
+          await db.programs.delete(id)
+        }),
+        5000,
+      )
+      out.push(`✓ Gravação ok (${Math.round(performance.now() - t1)} ms)`)
+    } catch (e) {
+      out.push(`✗ Gravação falhou: ${errText(e)}`)
+    }
+    setLines(out)
+    setRunning(false)
+  }
+
+  const reset = async () => {
+    if (
+      !confirm(
+        'Apagar TODOS os dados do app neste celular (treinos, programas, histórico de cargas e dias treinados) e recomeçar do zero?\n\nIsso não pode ser desfeito. Se puder, exporte um backup antes.',
+      )
+    )
+      return
+    db.close()
+    const req = indexedDB.deleteDatabase('meu-treino')
+    req.onsuccess = () => location.reload()
+    req.onerror = () => alert(`Não foi possível apagar: ${errText(req.error)}`)
+    req.onblocked = () =>
+      alert('Outra janela ou aba do Meu Treino está usando os dados. Feche todas, force a parada do Chrome nas configurações do Android e tente de novo.')
+  }
+
+  return (
+    <section className="card card-col">
+      <h2 className="section-title">Diagnóstico</h2>
+      <p className="muted small">Se o app travar ao salvar (ex.: “o banco de dados não respondeu”), teste aqui.</p>
+      <button type="button" className="btn btn-ghost btn-block" disabled={running} onClick={test}>
+        {running ? 'Testando…' : 'Testar banco de dados'}
+      </button>
+      {lines.map((l) => (
+        <p key={l} className={`small ${l.startsWith('✓') ? 'ok-text' : ''}`}>
+          {l}
+        </p>
+      ))}
+      <button type="button" className="btn btn-danger-ghost btn-block" onClick={reset}>
+        Apagar dados e recomeçar
+      </button>
+      <p className="muted small">Versão: {version}</p>
+    </section>
+  )
+}
+
 export function More() {
   const [persisted, setPersisted] = useState<boolean | null>(null)
   const [usage, setUsage] = useState('')
@@ -111,6 +188,8 @@ export function More() {
             </button>
           )}
         </section>
+
+        <DbDoctor />
 
         <section className="card card-col">
           <h2 className="section-title">Sobre</h2>
