@@ -761,6 +761,26 @@ button.card {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+}
+.section-row .section-title {
+  margin: 0;
+}
+/* Loose titles/text line up with the content inside cards (14px padding + 1px border). */
+.home-section > .section-row,
+.program > .program-head,
+.program > p {
+  padding-inline: 15px;
+}
+.home-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.card-empty {
+  border-style: dashed;
+  background: transparent;
 }
 .center {
   text-align: center;
@@ -865,8 +885,10 @@ button.card {
 .day {
   display: grid;
   place-items: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 40px;
   aspect-ratio: 1;
-  max-height: 40px;
   border-radius: 50%;
   background: var(--surface-2);
   color: var(--muted);

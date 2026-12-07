@@ -98,14 +98,7 @@ export function Workouts() {
 
   return (
     <>
-      <PageHeader
-        title="Meus treinos"
-        actions={
-          <Link className="btn btn-primary btn-sm" to="/programas">
-            Treinos prontos
-          </Link>
-        }
-      />
+      <PageHeader title="Meus treinos" />
       <main className="page">
         {active && (
           <Link className="banner" to={`/sessao/${active.id}`}>
@@ -119,7 +112,7 @@ export function Workouts() {
         <WeekStrip />
 
         {program ? (
-          <section className="program">
+          <section className="program home-section">
             <div className="program-head">
               <div>
                 <h2 className="program-title">{program.label}</h2>
@@ -148,7 +141,7 @@ export function Workouts() {
           </Link>
         )}
 
-        <section>
+        <section className="home-section">
           <div className="section-row">
             <h2 className="section-title">Novo treino</h2>
             <Link className="btn btn-ghost btn-sm" to="/treinos/novo">
@@ -156,7 +149,14 @@ export function Workouts() {
             </Link>
           </div>
           {custom.length === 0 ? (
-            <p className="muted small">Monte um treino do seu jeito escolhendo os exercícios.</p>
+            <Link className="card card-empty" to="/treinos/novo">
+              <span className="letter">+</span>
+              <span className="card-body">
+                <span className="card-title">Montar meu treino</span>
+                <span className="muted small">Escolha os exercícios do seu jeito.</span>
+              </span>
+              <span className="chev">›</span>
+            </Link>
           ) : (
             <ul className="cards">
               {custom.map((w) => (
