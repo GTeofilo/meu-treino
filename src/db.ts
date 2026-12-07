@@ -65,7 +65,7 @@ export interface Session {
   workoutId?: number
   programId?: number
   workoutName: string
-  /** Program/level label at the time, e.g. "ABC · Hipertrofia · Intermediário". */
+  /** Program/level label at the time, e.g. "ABC · Hipertrofia · Médio". */
   label?: string
   notes?: string
   guidance?: string

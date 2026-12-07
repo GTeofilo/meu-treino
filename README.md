@@ -3,7 +3,7 @@
 App de academia simples e focado (PWA para Android):
 
 - **Treinos prontos**: Objetivo (adaptação, hipertrofia, força, emagrecimento, resistência) → Divisão
-  (A, AB, ABC, ABCD, ABCDE) → Nível (iniciante, intermediário, avançado, avançado 2), com tempo de
+  (A, AB, ABC, ABCD, ABCDE) → Nível (fácil, médio, difícil), com tempo de
   academia recomendado por nível. Regras em `src/programs.ts`, baseadas nas diretrizes do ACSM (2009 e 2026).
 - **Dias de treino**: iniciar um treino marca o dia; calendário mensal e semanas seguidas no Histórico.
 - **Montar treinos**: exercícios com séries, repetições, descanso e observações.

@@ -104,6 +104,7 @@ export function SplitStep() {
         <ul className="cards">
           {SPLITS.map((s) => {
             const rec = levelsFor(goalId).filter((l) => fitFor(goalId, s.id, l) === 'rec').map((l) => levelInfo(goalId, l).name)
+            const ok = levelsFor(goalId).filter((l) => fitFor(goalId, s.id, l) === 'ok').map((l) => levelInfo(goalId, l).name)
             return (
               <li key={s.id}>
                 <Link className="card choice" to={`/programas/${goalId}/${s.id}`}>
@@ -114,7 +115,9 @@ export function SplitStep() {
                     <span className="muted small">{s.description}</span>
                     <span className={`small ${rec.length ? 'ok-text' : 'warn-text'}`}>
                       {rec.length === 0
-                        ? `Não recomendado para ${goal.name.toLowerCase()}`
+                        ? ok.length
+                          ? `Possível para: ${ok.join(', ')}`
+                          : `Não recomendado para ${goal.name.toLowerCase()}`
                         : goalId === 'adaptacao' && rec.length === levelsFor(goalId).length
                           ? 'Recomendado para quem está começando ou voltando'
                           : `Recomendado para: ${rec.join(', ')}`}
