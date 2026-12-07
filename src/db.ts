@@ -1,0 +1,145 @@
+import Dexie, { type EntityTable, type Table } from 'dexie'
+import type { CardioPlan, GoalId, Level, SplitId } from './programs'
+import { SEED_EXERCISES } from './seed'
+
+export interface Exercise {
+  /** free-exercise-db id for catalogue exercises, `custom-…` for user-created ones. */
+  id: string
+  name: string
+  group: string
+  equipment?: string
+  /** Relative free-exercise-db paths ("Leg_Press/0.jpg") or absolute URLs. */
+  images: string[]
+  instructions?: string
+  /** YouTube or direct video link. */
+  videoUrl?: string
+  /** Photo or video uploaded by the user, stored on the device. */
+  media?: Blob
+  mediaType?: 'image' | 'video'
+  source: 'seed' | 'library' | 'custom'
+  createdAt: number
+}
+
+export interface WorkoutItem {
+  uid: string
+  exerciseId: string
+  sets: number
+  /** Free text so ranges work: "10", "8-12", "30s". */
+  reps: string
+  restSec: number
+  notes?: string
+}
+
+/** A ready-made program the user picked (goal + split + level). */
+export interface Program {
+  id?: number
+  goal: GoalId
+  split: SplitId
+  level: Level
+  label: string
+  /** 1 = shown on the home page. Only one program is active at a time. */
+  active: 0 | 1
+  createdAt: number
+}
+
+export interface Workout {
+  id?: number
+  name: string
+  items: WorkoutItem[]
+  order: number
+  createdAt: number
+  /** Set for workouts generated from a program. */
+  programId?: number
+  letter?: string
+  focus?: string
+  /** Workout-level note, e.g. cardio after the session. */
+  notes?: string
+  /** Effort and progression guidance for the level. */
+  guidance?: string
+  /** Aerobic block done after the weights. */
+  cardio?: CardioPlan
+}
+
+export interface Session {
+  id?: number
+  workoutId?: number
+  programId?: number
+  workoutName: string
+  /** Program/level label at the time, e.g. "ABC · Hipertrofia · Intermediário". */
+  label?: string
+  notes?: string
+  guidance?: string
+  cardio?: CardioPlan
+  /** Aerobic work actually done. */
+  cardioDone?: { minutes: number; modality?: string }
+  /** Snapshot of the workout when the session started, so later edits don't rewrite history. */
+  items: WorkoutItem[]
+  startedAt: number
+  /** Undefined while the workout is in progress. */
+  finishedAt?: number
+}
+
+export interface SetLog {
+  id?: number
+  sessionId: number
+  exerciseId: string
+  /** Position of the exercise inside the session (same exercise may repeat). */
+  itemUid: string
+  setIndex: number
+  weight: number | null
+  reps: number | null
+  done: boolean
+  at: number
+}
+
+export const db = new Dexie('meu-treino') as Dexie & {
+  exercises: EntityTable<Exercise, 'id'>
+  programs: EntityTable<Program, 'id'>
+  workouts: EntityTable<Workout, 'id'>
+  sessions: EntityTable<Session, 'id'>
+  sets: EntityTable<SetLog, 'id'>
+}
+
+db.version(1).stores({
+  exercises: 'id, name, group, source',
+  workouts: '++id, order',
+  sessions: '++id, workoutId, startedAt, finishedAt',
+  sets: '++id, sessionId, exerciseId, [sessionId+itemUid+setIndex], [exerciseId+at]',
+})
+
+db.version(2)
+  .stores({
+    programs: '++id, active',
+    workouts: '++id, order, programId',
+    sessions: '++id, workoutId, programId, startedAt, finishedAt',
+  })
+  .upgrade((tx) => addMissingSeed(tx.table('exercises')))
+
+function seedRows(): Exercise[] {
+  const now = Date.now()
+  return SEED_EXERCISES.map(([id, name, group, instructions]) => ({
+    id,
+    name,
+    group,
+    instructions,
+    images: [`${id}/0.jpg`, `${id}/1.jpg`],
+    source: 'seed',
+    createdAt: now,
+  }))
+}
+
+async function addMissingSeed(table: Table<Exercise, string>) {
+  const existing = new Set(await table.toCollection().primaryKeys())
+  await table.bulkAdd(seedRows().filter((e) => !existing.has(e.id)))
+}
+
+db.on('populate', (tx) => {
+  tx.table('exercises').bulkAdd(seedRows())
+})
+
+/** Asks the browser not to evict our data under storage pressure. */
+export async function requestPersistentStorage(): Promise<boolean> {
+  if (!navigator.storage?.persist) return false
+  if (await navigator.storage.persisted()) return true
+  return navigator.storage.persist()
+}

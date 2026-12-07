@@ -1,0 +1,65 @@
+import { NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { ExerciseDetail } from './pages/ExerciseDetail'
+import { ExerciseForm } from './pages/ExerciseForm'
+import { Exercises } from './pages/Exercises'
+import { History } from './pages/History'
+import { LibraryImport } from './pages/LibraryImport'
+import { More } from './pages/More'
+import { SessionDetail } from './pages/SessionDetail'
+import { SessionRun } from './pages/SessionRun'
+import { GoalStep, LevelStep, SplitStep } from './pages/ProgramPicker'
+import { WorkoutEdit } from './pages/WorkoutEdit'
+import { WorkoutView } from './pages/WorkoutView'
+import { Workouts } from './pages/Workouts'
+
+const icon = (d: string) => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+)
+
+const TABS = [
+  { to: '/', label: 'Treinos', icon: icon('M6 7v10M3 9.5v5M18 7v10M21 9.5v5M6 12h12'), end: true },
+  { to: '/exercicios', label: 'Exercícios', icon: icon('M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01') },
+  { to: '/historico', label: 'Histórico', icon: icon('M3 3v18h18M7 15l4-4 3 3 6-6') },
+  { to: '/mais', label: 'Mais', icon: icon('M5 12h.01M12 12h.01M19 12h.01') },
+]
+
+export default function App() {
+  const { pathname } = useLocation()
+  const inSession = pathname.startsWith('/sessao/')
+
+  return (
+    <div className="app">
+      <Routes>
+        <Route path="/" element={<Workouts />} />
+        <Route path="/treinos/novo" element={<WorkoutEdit />} />
+        <Route path="/treinos/:id" element={<WorkoutView />} />
+        <Route path="/treinos/:id/editar" element={<WorkoutEdit />} />
+        <Route path="/programas" element={<GoalStep />} />
+        <Route path="/programas/:goal" element={<SplitStep />} />
+        <Route path="/programas/:goal/:split" element={<LevelStep />} />
+        <Route path="/sessao/:id" element={<SessionRun />} />
+        <Route path="/exercicios" element={<Exercises />} />
+        <Route path="/exercicios/novo" element={<ExerciseForm />} />
+        <Route path="/exercicios/importar" element={<LibraryImport />} />
+        <Route path="/exercicios/:id" element={<ExerciseDetail />} />
+        <Route path="/exercicios/:id/editar" element={<ExerciseForm />} />
+        <Route path="/historico" element={<History />} />
+        <Route path="/historico/:id" element={<SessionDetail />} />
+        <Route path="/mais" element={<More />} />
+        <Route path="*" element={<Workouts />} />
+      </Routes>
+      {!inSession && (
+        <nav className="tabbar">
+          {TABS.map((t) => (
+            <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => (isActive ? 'on' : '')}>
+              {t.icon}
+              {t.label}
+            </NavLink>
+          ))}
+        </nav>
+      )}
+    </div>
+  )
+}

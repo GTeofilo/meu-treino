@@ -1,0 +1,164 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Link } from 'react-router-dom'
+import { PageHeader } from '../components/PageHeader'
+import { db, type Workout } from '../db'
+import { SPLITS } from '../programs'
+import { dayKey, startOfWeek } from '../session'
+import { relativeDays } from '../utils'
+
+const WEEKDAYS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D']
+
+function WeekStrip() {
+  const days = useLiveQuery(async () => {
+    const monday = startOfWeek(Date.now())
+    const sessions = await db.sessions.where('startedAt').aboveOrEqual(monday.getTime()).toArray()
+    return {
+      set: new Set(sessions.map((s) => dayKey(s.startedAt))),
+      cardio: sessions.reduce((acc, s) => acc + (s.cardioDone?.minutes ?? 0), 0),
+    }
+  }, [])
+  const monday = startOfWeek(Date.now())
+  const todayKey = dayKey(Date.now())
+  const count = days?.set.size ?? 0
+
+  return (
+    <Link to="/historico" className="card week">
+      <span className="week-title">
+        Esta semana
+        <strong>
+          {count} treino{count === 1 ? '' : 's'}
+          {days?.cardio ? ` · ${days.cardio} min de aeróbico` : ''}
+        </strong>
+      </span>
+      <span className="week-days">
+        {WEEKDAYS.map((label, i) => {
+          const d = new Date(monday)
+          d.setDate(monday.getDate() + i)
+          const key = dayKey(d.getTime())
+          return (
+            <span key={i} className={`day ${days?.set.has(key) ? 'on' : ''} ${key === todayKey ? 'today' : ''}`}>
+              {label}
+            </span>
+          )
+        })}
+      </span>
+    </Link>
+  )
+}
+
+function WorkoutCard({ w, last, next }: { w: Workout; last?: number; next?: boolean }) {
+  return (
+    <li>
+      <Link className={`card ${next ? 'card-next' : ''}`} to={`/treinos/${w.id}`}>
+        <span className="letter">{w.letter ?? w.name.charAt(0).toUpperCase()}</span>
+        <span className="card-body">
+          <span className="card-title">{w.focus ?? w.name}</span>
+          <span className="muted small">
+            {w.items.length} exercício{w.items.length === 1 ? '' : 's'}
+            {last ? ` · último: ${relativeDays(last)}` : ' · ainda não feito'}
+          </span>
+        </span>
+        {next && <span className="badge badge-rec">Próximo</span>}
+        <span className="chev">›</span>
+      </Link>
+    </li>
+  )
+}
+
+export function Workouts() {
+  // null = no active program; undefined = still loading
+  const program = useLiveQuery(async () => (await db.programs.where('active').equals(1).first()) ?? null, [])
+  const workouts = useLiveQuery(() => db.workouts.orderBy('order').toArray(), [])
+  const active = useLiveQuery(() => db.sessions.filter((s) => !s.finishedAt).first(), [])
+  const lastDone = useLiveQuery(async () => {
+    const map = new Map<number, number>()
+    let lastProgramWorkout: number | undefined
+    await db.sessions
+      .orderBy('startedAt')
+      .reverse()
+      .each((s) => {
+        if (!s.finishedAt || s.workoutId == null) return
+        if (!map.has(s.workoutId)) map.set(s.workoutId, s.startedAt)
+        if (lastProgramWorkout == null && s.programId != null && s.programId === program?.id) lastProgramWorkout = s.workoutId
+      })
+    return { map, lastProgramWorkout }
+  }, [program?.id])
+
+  const programWorkouts = (workouts ?? []).filter((w) => program && w.programId === program.id)
+  const custom = (workouts ?? []).filter((w) => w.programId == null)
+  const lastIdx = programWorkouts.findIndex((w) => w.id === lastDone?.lastProgramWorkout)
+  const nextId = programWorkouts.length ? programWorkouts[(lastIdx + 1) % programWorkouts.length].id : undefined
+  const split = program && SPLITS.find((s) => s.id === program.split)
+
+  return (
+    <>
+      <PageHeader title="Meus treinos" />
+      <main className="page">
+        {active && (
+          <Link className="banner" to={`/sessao/${active.id}`}>
+            <span>
+              <strong>{active.workoutName}</strong> em andamento
+            </span>
+            <span>Continuar ›</span>
+          </Link>
+        )}
+
+        <WeekStrip />
+
+        {program === undefined ? null : program ? (
+          <section className="program">
+            <div className="program-head">
+              <div>
+                <h2 className="program-title">{program.label}</h2>
+                {split && <p className="muted small">{split.days}</p>}
+              </div>
+              <Link className="btn btn-ghost btn-sm" to={`/programas/${program.goal}/${program.split}`}>
+                Trocar
+              </Link>
+            </div>
+            <p className="muted small">Ordem sugerida: siga a sequência das letras. O próximo treino fica em destaque.</p>
+            <ul className="cards">
+              {programWorkouts.map((w) => (
+                <WorkoutCard key={w.id} w={w} last={lastDone?.map.get(w.id!)} next={w.id === nextId} />
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <Link className="card cta" to="/programas">
+            <span className="card-body">
+              <span className="card-title">Escolher um treino pronto</span>
+              <span className="muted small">
+                Escolha o objetivo (hipertrofia, emagrecimento, força…), a divisão (A, AB, ABC…) e o seu nível.
+              </span>
+            </span>
+            <span className="chev">›</span>
+          </Link>
+        )}
+
+        <section>
+          <div className="section-row">
+            <h2 className="section-title">Treinos personalizados</h2>
+            <Link className="btn btn-ghost btn-sm" to="/treinos/novo">
+              + Novo
+            </Link>
+          </div>
+          {custom.length === 0 ? (
+            <p className="muted small">Monte um treino do seu jeito escolhendo os exercícios.</p>
+          ) : (
+            <ul className="cards">
+              {custom.map((w) => (
+                <WorkoutCard key={w.id} w={w} last={lastDone?.map.get(w.id!)} />
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {program && (
+          <Link className="btn btn-ghost btn-block" to="/programas">
+            Ver outros treinos prontos
+          </Link>
+        )}
+      </main>
+    </>
+  )
+}
