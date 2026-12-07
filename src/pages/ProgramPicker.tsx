@@ -29,11 +29,12 @@ export async function adoptProgram(goal: GoalId, split: SplitId, level: Level) {
   const built = buildProgram(goal, split, level)
   const now = Date.now()
   await db.transaction('rw', db.programs, db.workouts, async () => {
-    const old = await db.programs.where('active').equals(1).toArray()
+    // Plain scans instead of index lookups: tolerant of an older/partial schema on the device.
+    const old = await db.programs.filter((p) => !!p.active).toArray()
     for (const p of old) {
       await db.programs.update(p.id!, { active: 0 })
       // Workouts of the old program go away; sessions keep their own snapshot, so history stays intact.
-      await db.workouts.where('programId').equals(p.id!).delete()
+      await db.workouts.filter((w) => w.programId === p.id).delete()
     }
     const programId = (await db.programs.add({
       goal,
@@ -139,7 +140,13 @@ export function LevelStep() {
 
   const exercises = useLiveQuery(() => db.exercises.toArray(), [])
   const names = useMemo(() => new Map(exercises?.map((e) => [e.id, e.name])), [exercises])
-  const active = useLiveQuery(() => db.programs.where('active').equals(1).first(), [])
+  const active = useLiveQuery(async () => {
+    try {
+      return await db.programs.filter((p) => !!p.active).first()
+    } catch {
+      return undefined
+    }
+  }, [])
 
   if (!goal || !split) return <Navigate to="/programas" replace />
 
@@ -147,8 +154,23 @@ export function LevelStep() {
     const label = programLabel(goalId, splitId, level)
     if (active && !confirm(`Substituir o programa atual (${active.label}) por ${label}?\n\nO histórico de cargas e de dias treinados é mantido.`)) return
     setBusy(true)
-    await adoptProgram(goalId, splitId, level)
-    navigate('/', { replace: true })
+    try {
+      await Promise.race([
+        adoptProgram(goalId, splitId, level),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('o banco de dados não respondeu em 10 s. Feche o app por completo e abra de novo.')), 10000),
+        ),
+      ])
+      navigate('/', { replace: true })
+    } catch (e) {
+      console.error(e)
+      const err = e as { name?: string; message?: string }
+      alert(`Não foi possível ativar o treino.
+
+Detalhe: ${err?.name ?? ''} ${err?.message ?? String(e)}`)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (

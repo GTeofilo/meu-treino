@@ -143,3 +143,20 @@ export async function requestPersistentStorage(): Promise<boolean> {
   if (await navigator.storage.persisted()) return true
   return navigator.storage.persist()
 }
+
+/**
+ * Surface database problems instead of failing silently (e.g. the app hanging
+ * because another open copy of the app is blocking an upgrade).
+ */
+db.on('blocked', () => {
+  alert('O banco de dados do app está bloqueado por outra aba ou janela do Meu Treino aberta. Feche as outras e abra o app de novo.')
+})
+db.on('versionchange', () => {
+  db.close()
+  location.reload()
+  return false
+})
+db.open().catch((e: { name?: string; message?: string }) => {
+  console.error(e)
+  alert(`Não foi possível abrir os dados do app.\n\nDetalhe: ${e?.name ?? ''} ${e?.message ?? String(e)}`)
+})
