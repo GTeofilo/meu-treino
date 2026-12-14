@@ -54,6 +54,8 @@ function canNotify(): Promise<boolean> {
 interface WorkoutLivePlugin {
   update(state: LiveState): Promise<void>
   setBackground(opts: { image?: string }): Promise<void>
+  musicAccess(): Promise<{ granted: boolean }>
+  openMusicAccess(): Promise<void>
   stop(): Promise<void>
   addListener(event: 'action', cb: (a: LiveAction) => void): Promise<PluginListenerHandle>
 }
@@ -106,4 +108,19 @@ export function onLiveAction(cb: (a: LiveAction) => void): () => void {
   return () => {
     handle.then((h) => h.remove())
   }
+}
+
+/** Whether the workout card can show the song playing ("Acesso a notificações"). */
+export async function musicAccess(): Promise<boolean> {
+  if (!isNative()) return false
+  try {
+    return (await WorkoutLive.musicAccess()).granted
+  } catch {
+    return false
+  }
+}
+
+/** Opens the Android screen to allow notification access. */
+export async function openMusicAccess(): Promise<void> {
+  if (isNative()) await WorkoutLive.openMusicAccess().catch(() => {})
 }

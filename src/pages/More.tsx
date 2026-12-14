@@ -15,7 +15,8 @@ import {
 import { PageHeader } from '../components/PageHeader'
 import { BACKUP_APP, BACKUP_VERSION, checkBackup, summarizeBackup, type BackupData } from '../backup'
 import { db, requestPersistentStorage, type Exercise, type Program, type Session, type SetLog, type Workout } from '../db'
-import { isNative, saveTextFile } from '../native'
+import { loadPlaylist, savePlaylist } from '../music'
+import { isNative, musicAccess, openMusicAccess, saveTextFile } from '../native'
 import { APK_URL, APP_VERSION, useAvailableUpdate } from '../update'
 
 const blobToDataUrl = (blob: Blob) =>
@@ -299,6 +300,79 @@ function AppearanceSettings() {
   )
 }
 
+/** Workout playlist and, in the Android app, the song on the lock screen card. */
+function MusicSettings() {
+  const native = isNative()
+  const [link, setLink] = useState(loadPlaylist)
+  const [saved, setSaved] = useState(loadPlaylist)
+  const [msg, setMsg] = useState('')
+  const [access, setAccess] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    if (!native) return
+    const check = () => musicAccess().then(setAccess)
+    check()
+    // Coming back from the Android settings screen.
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [native])
+
+  const save = () => {
+    try {
+      setSaved(savePlaylist(link))
+      setMsg(link.trim() ? 'Playlist salva.' : 'Playlist removida.')
+    } catch (e) {
+      setMsg(errText(e))
+    }
+  }
+
+  return (
+    <section className="card card-col">
+      <h2 className="section-title">Música no treino</h2>
+      <label className="field">
+        <span>Link da playlist do treino</span>
+        <input
+          className="input"
+          inputMode="url"
+          placeholder="https://open.spotify.com/playlist/…"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+        />
+      </label>
+      <p className="muted small">
+        No Spotify: abra a playlist → ⋮ → Compartilhar → Copiar link. A tela do treino ganha o botão “Abrir minha playlist”.
+      </p>
+      {link.trim() !== saved && (
+        <button type="button" className="btn btn-primary btn-sm" onClick={save}>
+          Salvar playlist
+        </button>
+      )}
+      {native && (
+        <>
+          <p className="small">
+            {access
+              ? '✓ O card da tela de bloqueio mostra a música que está tocando.'
+              : 'O card da tela de bloqueio já tem os botões ⏮ ⏯ ⏭. Para mostrar também o nome da música, permita o acesso a notificações.'}
+          </p>
+          {access === false && (
+            <>
+              <button type="button" className="btn btn-ghost btn-block" onClick={() => openMusicAccess()}>
+                Permitir mostrar a música
+              </button>
+              <p className="muted small">
+                Na tela que abrir, ative o Meu Treino. Se a opção estiver bloqueada (“configuração restrita”), vá em Configurações →
+                Apps → Meu Treino → ⋮ (canto de cima) → <b>Permitir configurações restritas</b> e tente de novo. O app só usa isso para
+                ler o player de música.
+              </p>
+            </>
+          )}
+        </>
+      )}
+      {msg && <p className="small">{msg}</p>}
+    </section>
+  )
+}
+
 /** Checks whether the on-device database reads and writes, and offers a clean restart. */
 function DbDoctor() {
   const [lines, setLines] = useState<string[]>([])
@@ -441,6 +515,8 @@ export function More() {
             </button>
           )}
         </section>
+
+        <MusicSettings />
 
         <AndroidApp />
 

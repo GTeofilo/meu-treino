@@ -8,6 +8,7 @@ import { SwapPicker } from '../components/SwapPicker'
 import { db, type Session, type SetLog, type WorkoutItem } from '../db'
 import { useNow } from '../hooks'
 import { prefetchWorkoutPhotos } from '../imageCache'
+import { loadPlaylist } from '../music'
 import { buildLiveState, type LiveAction } from '../live'
 import { isNative, liveStop, liveUpdate, onLiveAction } from '../native'
 import { cardioMinutes } from '../programs'
@@ -113,6 +114,7 @@ export function SessionRun() {
   const restLeft = rest ? (rest.end - now) / 1000 : 0
   const beeped = useRef(false)
   const [swapOpen, setSwapOpen] = useState(false)
+  const [playlist] = useState(loadPlaylist)
 
   const cardioClock = session?.cardioClock ?? { startedAt: null, accumulated: 0 }
   const setCardioClock = (next: NonNullable<Session['cardioClock']>) => db.sessions.update(sessionId, { cardioClock: next })
@@ -605,6 +607,11 @@ export function SessionRun() {
 
       <main className={`page ${rest ? 'has-rest' : ''}`}>
         {session.label && <p className="muted small">{session.label}</p>}
+        {playlist && (
+          <a className="btn btn-ghost btn-block" href={playlist} target="_blank" rel="noreferrer">
+            ♪ Abrir minha playlist
+          </a>
+        )}
         <p className="muted small">Ordem recomendada de cima para baixo (não é obrigatória). Toque num exercício para registrar.</p>
 
         <ol className="cards">

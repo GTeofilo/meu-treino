@@ -71,6 +71,9 @@ public class WorkoutService extends Service {
     private static final String ACTION_REPS_UP = "repsUp";
     private static final String ACTION_DONE = "done";
     private static final String ACTION_NEXT = "next";
+    private static final String ACTION_MUSIC_PREV = "musicPrev";
+    private static final String ACTION_MUSIC_PLAY = "musicPlay";
+    private static final String ACTION_MUSIC_NEXT = "musicNext";
 
     static volatile WorkoutService instance;
     /** App background image, cropped and darkened for the notification; null = plain card. */
@@ -94,6 +97,7 @@ public class WorkoutService extends Service {
     /** End of the last rest, kept for the "Descanso acabou" label after the app clears it. */
     private long lastRestEnd;
     private final Runnable hideRestOver = this::render;
+    private MusicWatcher music;
     /** Last ± tap on the card: app updates arriving right after it must not undo the new value. */
     private long lastEditAt;
     private String lastEditKey = "";
@@ -115,6 +119,8 @@ public class WorkoutService extends Service {
                 return START_NOT_STICKY;
             }
             int type = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+            music = new MusicWatcher(this, this::render);
+            music.start();
             ServiceCompat.startForeground(this, NOTIFICATION_ID, build(), type);
             instance = this;
             scheduleRestOver();
@@ -159,6 +165,12 @@ public class WorkoutService extends Service {
         render();
     }
 
+    /** Notification access may have been granted or revoked in the settings. */
+    void restartMusic() {
+        if (music != null) music.start();
+        render();
+    }
+
     /** Decodes a data URL image, crops it to the card shape and darkens it so white text reads well. */
     static Bitmap makeBackground(String dataUrl) {
         byte[] bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.DEFAULT);
@@ -189,6 +201,7 @@ public class WorkoutService extends Service {
     }
 
     void finish() {
+        if (music != null) music.stop();
         handler.removeCallbacks(restOver);
         handler.removeCallbacks(hideRestOver);
         getSystemService(AlarmManager.class).cancel(restAlarmIntent());
@@ -200,6 +213,21 @@ public class WorkoutService extends Service {
     /* ---------------- buttons ---------------- */
 
     private void onButton(String action) {
+        if (music != null) {
+            switch (action) {
+                case ACTION_MUSIC_PREV:
+                    music.previous();
+                    return;
+                case ACTION_MUSIC_PLAY:
+                    music.playPause();
+                    return;
+                case ACTION_MUSIC_NEXT:
+                    music.next();
+                    return;
+                default:
+                    break;
+            }
+        }
         State s = state;
         if (s == null) return;
         if (ACTION_NEXT.equals(action)) {
@@ -350,7 +378,7 @@ public class WorkoutService extends Service {
             v.setOnClickPendingIntent(R.id.live_done, buttonIntent(ACTION_DONE));
         }
         applyBackground(small, R.id.live_values);
-        applyBackground(big, R.id.live_weight, R.id.live_reps);
+        applyBackground(big, R.id.live_weight, R.id.live_reps, R.id.live_track);
 
         small.setTextViewText(R.id.live_values, canLog ? formatWeight(s.weight) + " kg × " + formatReps(s.reps) : "");
         small.setViewVisibility(R.id.live_values, canLog ? View.VISIBLE : View.GONE);
@@ -365,6 +393,15 @@ public class WorkoutService extends Service {
         big.setViewVisibility(R.id.live_next, s.nextLabel != null ? View.VISIBLE : View.GONE);
         if (s.nextLabel != null) big.setTextViewText(R.id.live_next, "Próximo: " + s.nextLabel + " ›");
         big.setOnClickPendingIntent(R.id.live_next, buttonIntent(ACTION_NEXT));
+
+        String title = music != null ? music.title() : null;
+        String artist = music != null ? music.artist() : null;
+        Boolean playing = music != null ? music.playing() : null;
+        big.setTextViewText(R.id.live_track, title != null ? "♪ " + title + (artist != null ? " · " + artist : "") : "♪ Música");
+        big.setTextViewText(R.id.live_play, playing == null ? "⏯" : playing ? "⏸" : "▶");
+        big.setOnClickPendingIntent(R.id.live_prev, buttonIntent(ACTION_MUSIC_PREV));
+        big.setOnClickPendingIntent(R.id.live_play, buttonIntent(ACTION_MUSIC_PLAY));
+        big.setOnClickPendingIntent(R.id.live_music_next, buttonIntent(ACTION_MUSIC_NEXT));
 
         Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent openApp = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
