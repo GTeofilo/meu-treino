@@ -88,6 +88,24 @@ public class WorkoutLivePlugin extends Plugin {
         return v instanceof Number ? (Number) v : null;
     }
 
+    /** Background image of the card: the app's background (data URL), or none. */
+    @PluginMethod
+    public void setBackground(PluginCall call) {
+        String image = call.getString("image");
+        android.graphics.Bitmap bmp = null;
+        if (image != null && !image.isEmpty()) {
+            try {
+                bmp = WorkoutService.makeBackground(image);
+            } catch (Exception e) {
+                bmp = null; // unreadable image: plain card
+            }
+        }
+        WorkoutService.background = bmp;
+        WorkoutService service = WorkoutService.instance;
+        if (service != null) service.refresh();
+        call.resolve();
+    }
+
     @PluginMethod
     public void stop(PluginCall call) {
         WorkoutService service = WorkoutService.instance;

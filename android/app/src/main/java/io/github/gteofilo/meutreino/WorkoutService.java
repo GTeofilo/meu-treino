@@ -7,11 +7,19 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Base64;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 import androidx.annotation.Nullable;
@@ -57,6 +65,14 @@ public class WorkoutService extends Service {
     private static final String ACTION_NEXT = "next";
 
     static volatile WorkoutService instance;
+    /** App background image, cropped and darkened for the notification; null = plain card. */
+    static volatile Bitmap background;
+    /*
+     * Kept small: the notification (both layouts, each with its own copy of the bitmap) has to
+     * fit in a binder transaction (~1 MB). RGB_565 halves the size; it is a dark backdrop anyway.
+     */
+    private static final int BG_WIDTH = 400;
+    private static final int BG_HEIGHT = 200;
     static volatile State pendingState;
 
     /** Written by the plugin thread and the button handler (main thread). */
@@ -113,6 +129,36 @@ public class WorkoutService extends Service {
         state = s;
         render();
         scheduleRestOver();
+    }
+
+    void refresh() {
+        render();
+    }
+
+    /** Decodes a data URL image, crops it to the card shape and darkens it so white text reads well. */
+    static Bitmap makeBackground(String dataUrl) {
+        byte[] bytes = Base64.decode(dataUrl.substring(dataUrl.indexOf(',') + 1), Base64.DEFAULT);
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        int sample = 1;
+        while (bounds.outWidth / (sample * 2) >= BG_WIDTH && bounds.outHeight / (sample * 2) >= BG_HEIGHT) sample *= 2;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        Bitmap src = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        if (src == null) return null;
+
+        Bitmap out = Bitmap.createBitmap(BG_WIDTH, BG_HEIGHT, Bitmap.Config.RGB_565);
+        Canvas canvas = new Canvas(out);
+        float scale = Math.max(BG_WIDTH / (float) src.getWidth(), BG_HEIGHT / (float) src.getHeight());
+        float w = src.getWidth() * scale;
+        float h = src.getHeight() * scale;
+        RectF dst = new RectF((BG_WIDTH - w) / 2, (BG_HEIGHT - h) / 2, (BG_WIDTH + w) / 2, (BG_HEIGHT + h) / 2);
+        canvas.drawBitmap(src, null, dst, new Paint(Paint.FILTER_BITMAP_FLAG));
+        canvas.drawColor(Color.argb(150, 0, 0, 0));
+        src.recycle();
+        return out;
     }
 
     void finish() {
@@ -211,6 +257,9 @@ public class WorkoutService extends Service {
             v.setViewVisibility(R.id.live_done, canLog ? View.VISIBLE : View.GONE);
             v.setOnClickPendingIntent(R.id.live_done, buttonIntent(ACTION_DONE));
         }
+        applyBackground(small, R.id.live_values);
+        applyBackground(big, R.id.live_weight, R.id.live_reps);
+
         small.setTextViewText(R.id.live_values, canLog ? formatWeight(s.weight) + " kg × " + formatReps(s.reps) : "");
         small.setViewVisibility(R.id.live_values, canLog ? View.VISIBLE : View.GONE);
 
@@ -243,6 +292,21 @@ public class WorkoutService extends Service {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build();
+    }
+
+    /** Background image behind the content, with white text on top (the image is darkened). */
+    private static void applyBackground(RemoteViews v, int... extraTextIds) {
+        Bitmap bg = background;
+        if (bg == null) {
+            v.setViewVisibility(R.id.live_bg, View.GONE);
+            return;
+        }
+        v.setImageViewBitmap(R.id.live_bg, bg);
+        v.setViewVisibility(R.id.live_bg, View.VISIBLE);
+        if (Build.VERSION.SDK_INT >= 31) v.setViewOutlinePreferredRadius(R.id.live_bg, 12, TypedValue.COMPLEX_UNIT_DIP);
+        int[] common = { R.id.live_exercise, R.id.live_detail, R.id.live_clock_label, R.id.live_clock };
+        for (int id : common) v.setTextColor(id, Color.WHITE);
+        for (int id : extraTextIds) v.setTextColor(id, Color.WHITE);
     }
 
     /** Rest countdown while resting, otherwise the workout time. */

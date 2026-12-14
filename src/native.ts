@@ -6,6 +6,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Share } from '@capacitor/share'
+import { loadAppearance } from './appearance'
 import type { LiveAction, LiveState } from './live'
 
 export const isNative = () => Capacitor.isNativePlatform()
@@ -66,12 +67,27 @@ export async function scheduleRestEnd(at: number): Promise<void> {
 
 interface WorkoutLivePlugin {
   update(state: LiveState): Promise<void>
+  setBackground(opts: { image?: string }): Promise<void>
   stop(): Promise<void>
   addListener(event: 'action', cb: (a: LiveAction) => void): Promise<PluginListenerHandle>
 }
 
 const WorkoutLive = registerPlugin<WorkoutLivePlugin>('WorkoutLive')
 let lastLive = ''
+/** Background image last sent to the notification (undefined = not sent yet). */
+let lastBg: string | null | undefined
+
+/** Uses the app's background image (Aparência) on the notification card too. */
+async function syncBackground() {
+  const image = loadAppearance().image ?? null
+  if (image === lastBg) return
+  try {
+    await WorkoutLive.setBackground({ image: image ?? undefined })
+    lastBg = image
+  } catch {
+    /* plain card */
+  }
+}
 
 /** Shows/updates the ongoing workout notification (APK only). Skips identical updates. */
 export async function liveUpdate(state: LiveState): Promise<void> {
@@ -79,6 +95,7 @@ export async function liveUpdate(state: LiveState): Promise<void> {
   if (!isNative() || json === lastLive || !(await canNotify())) return
   lastLive = json
   try {
+    await syncBackground()
     await WorkoutLive.update(state)
   } catch {
     lastLive = '' // e.g. app went to the background before the first start: retry on the next change
@@ -88,6 +105,7 @@ export async function liveUpdate(state: LiveState): Promise<void> {
 export async function liveStop(): Promise<void> {
   if (!isNative()) return
   lastLive = ''
+  lastBg = undefined
   try {
     await WorkoutLive.stop()
   } catch {
