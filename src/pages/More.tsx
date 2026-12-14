@@ -16,7 +16,7 @@ import { PageHeader } from '../components/PageHeader'
 import { BACKUP_APP, BACKUP_VERSION, checkBackup, summarizeBackup, type BackupData } from '../backup'
 import { db, requestPersistentStorage, type Exercise, type Program, type Session, type SetLog, type Workout } from '../db'
 import { loadPlaylist, savePlaylist } from '../music'
-import { isNative, musicAccess, openMusicAccess, saveTextFile } from '../native'
+import { isNative, saveTextFile } from '../native'
 import { APK_URL, APP_VERSION, useAvailableUpdate } from '../update'
 
 const blobToDataUrl = (blob: Blob) =>
@@ -300,22 +300,12 @@ function AppearanceSettings() {
   )
 }
 
-/** Workout playlist and, in the Android app, the song on the lock screen card. */
+/** Workout playlist; in the Android app, a note about the music buttons on the lock screen card. */
 function MusicSettings() {
   const native = isNative()
   const [link, setLink] = useState(loadPlaylist)
   const [saved, setSaved] = useState(loadPlaylist)
   const [msg, setMsg] = useState('')
-  const [access, setAccess] = useState<boolean | null>(null)
-
-  useEffect(() => {
-    if (!native) return
-    const check = () => musicAccess().then(setAccess)
-    check()
-    // Coming back from the Android settings screen.
-    document.addEventListener('visibilitychange', check)
-    return () => document.removeEventListener('visibilitychange', check)
-  }, [native])
 
   const save = () => {
     try {
@@ -348,25 +338,10 @@ function MusicSettings() {
         </button>
       )}
       {native && (
-        <>
-          <p className="small">
-            {access
-              ? '✓ O card da tela de bloqueio mostra a música que está tocando.'
-              : 'O card da tela de bloqueio já tem os botões ⏮ ⏯ ⏭. Para mostrar também o nome da música, permita o acesso a notificações.'}
-          </p>
-          {access === false && (
-            <>
-              <button type="button" className="btn btn-ghost btn-block" onClick={() => openMusicAccess()}>
-                Permitir mostrar a música
-              </button>
-              <p className="muted small">
-                Na tela que abrir, ative o Meu Treino. Se a opção estiver bloqueada (“configuração restrita”), vá em Configurações →
-                Apps → Meu Treino → ⋮ (canto de cima) → <b>Permitir configurações restritas</b> e tente de novo. O app só usa isso para
-                ler o player de música.
-              </p>
-            </>
-          )}
-        </>
+        <p className="muted small">
+          Na tela de bloqueio, o card do treino tem os botões ⏮ ⏯ ⏭ para controlar a música que estiver tocando (Spotify, YouTube
+          Music…).
+        </p>
       )}
       {msg && <p className="small">{msg}</p>}
     </section>

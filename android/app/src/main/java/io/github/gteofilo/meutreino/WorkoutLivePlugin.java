@@ -122,35 +122,6 @@ public class WorkoutLivePlugin extends Plugin {
         call.resolve();
     }
 
-    /** Whether "Acesso a notificações" is on (song name on the workout card). */
-    @PluginMethod
-    public void musicAccess(PluginCall call) {
-        JSObject r = new JSObject();
-        r.put("granted", MusicWatcher.hasAccess(getContext()));
-        call.resolve(r);
-    }
-
-    /** Opens the system screen where the user turns on notification access for the app. */
-    @PluginMethod
-    public void openMusicAccess(PluginCall call) {
-        android.content.ComponentName component = new android.content.ComponentName(getContext(), MediaListener.class);
-        Intent intent;
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            intent = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString());
-        } else {
-            intent = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-        }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            getContext().startActivity(intent);
-        } catch (Exception e) {
-            // Some phones lack the per-app screen: open the list instead.
-            getContext().startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        }
-        call.resolve();
-    }
-
     @PluginMethod
     public void stop(PluginCall call) {
         WorkoutService service = WorkoutService.instance;
