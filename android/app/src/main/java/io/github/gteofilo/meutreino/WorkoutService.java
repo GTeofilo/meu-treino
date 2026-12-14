@@ -61,6 +61,7 @@ public class WorkoutService extends Service {
     }
 
     static final double WEIGHT_STEP = 2.5;
+    private static final long REST_OVER_LABEL_MS = 60_000;
 
     private static final String CHANNEL = "treino-ativo";
     private static final int NOTIFICATION_ID = 7001;
@@ -74,6 +75,8 @@ public class WorkoutService extends Service {
     static volatile WorkoutService instance;
     /** App background image, cropped and darkened for the notification; null = plain card. */
     static volatile Bitmap background;
+    /** Average colour of the (darkened) background: paints the whole card around the image. */
+    static volatile int backgroundColor;
     /*
      * Kept small: the notification (both layouts, each with its own copy of the bitmap) has to
      * fit in a binder transaction (~1 MB). RGB_565 halves the size; it is a dark backdrop anyway.
@@ -88,6 +91,9 @@ public class WorkoutService extends Service {
     private final Runnable restOver = this::onRestOver;
     /** Rest end already alerted (one alert per rest). */
     private long alertedFor;
+    /** End of the last rest, kept for the "Descanso acabou" label after the app clears it. */
+    private long lastRestEnd;
+    private final Runnable hideRestOver = this::render;
     /** Last ± tap on the card: app updates arriving right after it must not undo the new value. */
     private long lastEditAt;
     private String lastEditKey = "";
@@ -139,6 +145,7 @@ public class WorkoutService extends Service {
 
     void apply(State s) {
         State old = state;
+        if (s.restEnd > 0) lastRestEnd = s.restEnd;
         if (old != null && editKey(s).equals(lastEditKey) && SystemClock.uptimeMillis() - lastEditAt < 2000) {
             s.weight = old.weight;
             s.reps = old.reps;
@@ -175,11 +182,15 @@ public class WorkoutService extends Service {
         canvas.drawBitmap(src, null, dst, new Paint(Paint.FILTER_BITMAP_FLAG));
         canvas.drawColor(Color.argb(150, 0, 0, 0));
         src.recycle();
+        Bitmap one = Bitmap.createScaledBitmap(out, 1, 1, true);
+        backgroundColor = one.getPixel(0, 0);
+        one.recycle();
         return out;
     }
 
     void finish() {
         handler.removeCallbacks(restOver);
+        handler.removeCallbacks(hideRestOver);
         getSystemService(AlarmManager.class).cancel(restAlarmIntent());
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -284,11 +295,15 @@ public class WorkoutService extends Service {
     void onRestOver() {
         State s = state;
         if (s == null || s.restEnd <= 0 || s.restEnd > System.currentTimeMillis() + 1000) return;
+        lastRestEnd = s.restEnd;
         if (alertedFor != s.restEnd) {
             alertedFor = s.restEnd;
             if (!WorkoutLivePlugin.appVisible) alert();
         }
         render();
+        // The "Descanso acabou" label goes away after a minute.
+        handler.removeCallbacks(hideRestOver);
+        handler.postDelayed(hideRestOver, REST_OVER_LABEL_MS + 500);
     }
 
     private void alert() {
@@ -330,7 +345,7 @@ public class WorkoutService extends Service {
         for (RemoteViews v : new RemoteViews[] { small, big }) {
             v.setTextViewText(R.id.live_exercise, s.exercise);
             v.setTextViewText(R.id.live_detail, s.detail);
-            setClock(v, s, resting);
+            setClock(v, s, resting, lastRestEnd);
             v.setViewVisibility(R.id.live_done, canLog ? View.VISIBLE : View.GONE);
             v.setOnClickPendingIntent(R.id.live_done, buttonIntent(ACTION_DONE));
         }
@@ -354,7 +369,7 @@ public class WorkoutService extends Service {
         Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent openApp = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        return new NotificationCompat.Builder(this, CHANNEL)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_workout)
             .setContentTitle(s.exercise)
             .setContentText(s.detail)
@@ -364,11 +379,19 @@ public class WorkoutService extends Service {
             .setContentIntent(openApp)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setSilent(true)
+            // Not setSilent(): it puts the card in a "silent" group that lock screens collapse.
+            // The channel has no sound or vibration, and setOnlyAlertOnce keeps updates quiet.
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build();
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
+        if (background != null) {
+            // Foreground service cards may be colorized: the whole card (header and margins included)
+            // takes the image's colour, so the image reads as the card's background.
+            builder.setColorized(true).setColor(backgroundColor);
+        }
+        return builder.build();
     }
 
     /** Background image behind the content, with white text on top (the image is darkened). */
@@ -387,19 +410,22 @@ public class WorkoutService extends Service {
     }
 
     /** Rest countdown while resting, otherwise the workout time. */
-    private static void setClock(RemoteViews v, State s, boolean resting) {
+    /** Rest countdown while resting; "Descanso acabou" for a minute after; otherwise nothing. */
+    private static void setClock(RemoteViews v, State s, boolean resting, long lastRestEnd) {
         long nowWall = System.currentTimeMillis();
-        long nowElapsed = SystemClock.elapsedRealtime();
         if (resting) {
+            v.setViewVisibility(R.id.live_clock_label, View.VISIBLE);
+            v.setViewVisibility(R.id.live_clock, View.VISIBLE);
             v.setTextViewText(R.id.live_clock_label, "Descanso");
-            v.setChronometer(R.id.live_clock, nowElapsed + (s.restEnd - nowWall), null, true);
+            v.setChronometer(R.id.live_clock, SystemClock.elapsedRealtime() + (s.restEnd - nowWall), null, true);
             v.setChronometerCountDown(R.id.live_clock, true);
-        } else {
-            boolean justRested = s.restEnd > 0 && nowWall - s.restEnd < 60_000;
-            v.setTextViewText(R.id.live_clock_label, justRested ? "Descanso acabou · treino" : "Treino");
-            v.setChronometer(R.id.live_clock, nowElapsed - (nowWall - s.sessionStart), null, true);
-            v.setChronometerCountDown(R.id.live_clock, false);
+            return;
         }
+        v.setChronometer(R.id.live_clock, SystemClock.elapsedRealtime(), null, false);
+        v.setViewVisibility(R.id.live_clock, View.GONE);
+        boolean justRested = lastRestEnd > 0 && nowWall - lastRestEnd < REST_OVER_LABEL_MS;
+        v.setViewVisibility(R.id.live_clock_label, justRested ? View.VISIBLE : View.GONE);
+        v.setTextViewText(R.id.live_clock_label, "Descanso acabou");
     }
 
     private PendingIntent buttonIntent(String action) {
