@@ -1,5 +1,6 @@
 package io.github.gteofilo.meutreino;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -13,13 +14,19 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.media.AudioAttributes;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.TypedValue;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.View;
 import android.widget.RemoteViews;
 import androidx.annotation.Nullable;
@@ -78,7 +85,12 @@ public class WorkoutService extends Service {
     /** Written by the plugin thread and the button handler (main thread). */
     private volatile State state;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable restOver = this::render;
+    private final Runnable restOver = this::onRestOver;
+    /** Rest end already alerted (one alert per rest). */
+    private long alertedFor;
+    /** Last ± tap on the card: app updates arriving right after it must not undo the new value. */
+    private long lastEditAt;
+    private String lastEditKey = "";
 
     @Override
     public void onCreate() {
@@ -126,6 +138,11 @@ public class WorkoutService extends Service {
     }
 
     void apply(State s) {
+        State old = state;
+        if (old != null && editKey(s).equals(lastEditKey) && SystemClock.uptimeMillis() - lastEditAt < 2000) {
+            s.weight = old.weight;
+            s.reps = old.reps;
+        }
         state = s;
         render();
         scheduleRestOver();
@@ -163,6 +180,7 @@ public class WorkoutService extends Service {
 
     void finish() {
         handler.removeCallbacks(restOver);
+        getSystemService(AlarmManager.class).cancel(restAlarmIntent());
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         stopSelf();
         if (instance == this) instance = null;
@@ -203,8 +221,14 @@ public class WorkoutService extends Service {
             default:
                 return;
         }
+        lastEditAt = SystemClock.uptimeMillis();
+        lastEditKey = editKey(s);
         emit("values", s);
         render();
+    }
+
+    private static String editKey(State s) {
+        return s.uid + ":" + s.setIndex;
     }
 
     private static void emit(String type, State s) {
@@ -232,10 +256,63 @@ public class WorkoutService extends Service {
 
     private void scheduleRestOver() {
         handler.removeCallbacks(restOver);
+        AlarmManager alarms = getSystemService(AlarmManager.class);
+        PendingIntent alarm = restAlarmIntent();
+        alarms.cancel(alarm);
         State s = state;
         if (s == null) return;
         long left = s.restEnd - System.currentTimeMillis();
-        if (left > 0) handler.postDelayed(restOver, left + 300);
+        if (left <= 0) return;
+        // Redraw on time while awake; the alarm also fires with the screen off and the CPU asleep.
+        handler.postDelayed(restOver, left + 300);
+        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, s.restEnd, alarm);
+        } else {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, s.restEnd, alarm);
+        }
+    }
+
+    private PendingIntent restAlarmIntent() {
+        Intent i = new Intent(this, RestAlarmReceiver.class);
+        return PendingIntent.getBroadcast(this, 1, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /**
+     * Rest is over: update the card and, when the app is not on screen (phone locked or in another
+     * app), vibrate and play the notification sound. With the app open, the app itself beeps.
+     */
+    void onRestOver() {
+        State s = state;
+        if (s == null || s.restEnd <= 0 || s.restEnd > System.currentTimeMillis() + 1000) return;
+        if (alertedFor != s.restEnd) {
+            alertedFor = s.restEnd;
+            if (!WorkoutLivePlugin.appVisible) alert();
+        }
+        render();
+    }
+
+    private void alert() {
+        PowerManager.WakeLock lock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MeuTreino:rest");
+        lock.acquire(4000);
+        try {
+            Vibrator vibrator = getSystemService(Vibrator.class);
+            if (vibrator != null && vibrator.hasVibrator()) {
+                AudioAttributes alarm = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build();
+                vibrator.vibrate(VibrationEffect.createWaveform(new long[] { 0, 250, 120, 250 }, -1), alarm);
+            }
+            Ringtone sound = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION));
+            if (sound != null) {
+                sound.setAudioAttributes(
+                    new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                );
+                sound.play();
+            }
+        } catch (Exception e) {
+            // An alert that can't play must never break the workout card.
+        }
     }
 
     private void render() {

@@ -31,6 +31,19 @@ public class WorkoutLivePlugin extends Plugin {
         }
     }
 
+    /** Whether the app is on screen: then the app beeps itself and the card stays quiet. */
+    static volatile boolean appVisible = true;
+
+    @Override
+    protected void handleOnResume() {
+        appVisible = true;
+    }
+
+    @Override
+    protected void handleOnPause() {
+        appVisible = false;
+    }
+
     @Override
     protected void handleOnDestroy() {
         synchronized (pending) {

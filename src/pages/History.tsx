@@ -5,13 +5,14 @@ import { PageHeader } from '../components/PageHeader'
 import { db, type Session } from '../db'
 import { dayKey, startOfWeek } from '../session'
 import { formatDateLong, formatDuration, formatNumber } from '../utils'
+import { useNow } from '../hooks'
 
 const monthFmt = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' })
 
 /** Consecutive weeks (ending this week or last) with at least one workout. */
-function weekStreak(sessions: Session[]): number {
+function weekStreak(sessions: Session[], now: number): number {
   const weeks = new Set(sessions.map((s) => startOfWeek(s.startedAt).getTime()))
-  const cursor = startOfWeek(Date.now())
+  const cursor = startOfWeek(now)
   if (!weeks.has(cursor.getTime())) cursor.setDate(cursor.getDate() - 7)
   let n = 0
   while (weeks.has(cursor.getTime())) {
@@ -22,6 +23,7 @@ function weekStreak(sessions: Session[]): number {
 }
 
 function TrainingCalendar({ sessions }: { sessions: Session[] }) {
+  const now = useNow(60_000)
   const [month, setMonth] = useState(() => {
     const d = new Date()
     return new Date(d.getFullYear(), d.getMonth(), 1)
@@ -37,7 +39,7 @@ function TrainingCalendar({ sessions }: { sessions: Session[] }) {
     ...Array.from({ length: daysInMonth }, (_, i) => new Date(month.getFullYear(), month.getMonth(), i + 1)),
   ]
   const trainedThisMonth = cells.filter((d) => d && byDay.has(dayKey(d.getTime()))).length
-  const today = dayKey(Date.now())
+  const today = dayKey(now)
   const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1))
 
   return (
@@ -80,6 +82,7 @@ function TrainingCalendar({ sessions }: { sessions: Session[] }) {
 }
 
 export function History() {
+  const now = useNow(60_000)
   const data = useLiveQuery(async () => {
     const all = await db.sessions.orderBy('startedAt').reverse().toArray()
     const finished = all.filter((s) => s.finishedAt).slice(0, 100)
@@ -101,8 +104,8 @@ export function History() {
   }, [])
 
   const days = data ? new Set(data.all.map((s) => dayKey(s.startedAt))).size : 0
-  const streak = data ? weekStreak(data.all) : 0
-  const weekStart = startOfWeek(Date.now()).getTime()
+  const streak = data ? weekStreak(data.all, now) : 0
+  const weekStart = startOfWeek(now).getTime()
   const cardioWeek = data?.all.filter((s) => s.startedAt >= weekStart).reduce((acc, s) => acc + (s.cardioDone?.minutes ?? 0), 0) ?? 0
 
   return (

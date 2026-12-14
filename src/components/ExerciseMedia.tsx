@@ -1,33 +1,27 @@
 import { useEffect, useState } from 'react'
 import type { Exercise } from '../db'
-import { imageUrl, youtubeId } from '../utils'
+import { useObjectUrl } from '../hooks'
+import { usePhotoSrc } from '../imageCache'
+import { youtubeId } from '../utils'
 
-export function useObjectUrl(blob: Blob | undefined): string | undefined {
-  const [url, setUrl] = useState<string>()
-  useEffect(() => {
-    if (!blob) {
-      setUrl(undefined)
-      return
-    }
-    const u = URL.createObjectURL(blob)
-    setUrl(u)
-    return () => URL.revokeObjectURL(u)
-  }, [blob])
-  return url
+/** Exercise photo from the library: stored on the phone in the app, so it also works offline. */
+export function Photo({ path, ...props }: { path: string } & Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'>) {
+  const src = usePhotoSrc(path)
+  return src ? <img src={src} {...props} /> : <span className={props.className} style={props.style} aria-hidden />
 }
 
 export function ExerciseThumb({ exercise, size = 48 }: { exercise?: Exercise; size?: number }) {
   const mediaUrl = useObjectUrl(exercise?.mediaType === 'image' ? exercise.media : undefined)
-  const src = mediaUrl ?? (exercise?.images[0] ? imageUrl(exercise.images[0]) : undefined)
   const style = { width: size, height: size }
-  if (!src) {
+  if (!mediaUrl && exercise?.images[0]) return <Photo className="thumb" style={style} path={exercise.images[0]} alt="" loading="lazy" />
+  if (!mediaUrl) {
     return (
       <div className="thumb thumb-empty" style={style} aria-hidden>
         {exercise?.name.charAt(0).toUpperCase() ?? '?'}
       </div>
     )
   }
-  return <img className="thumb" style={style} src={src} alt="" loading="lazy" />
+  return <img className="thumb" style={style} src={mediaUrl} alt="" loading="lazy" />
 }
 
 /** Start/end photos shown in a loop, which reads like a slow GIF of the movement. */
@@ -48,7 +42,7 @@ function FrameAnimation({ images, alt }: { images: string[]; alt: string }) {
       aria-label={playing ? 'Pausar animação' : 'Reproduzir animação'}
     >
       {images.map((img, i) => (
-        <img key={img} src={imageUrl(img)} alt={i === 0 ? alt : ''} className={i === frame ? 'on' : ''} />
+        <Photo key={img} path={img} alt={i === 0 ? alt : ''} className={i === frame ? 'on' : ''} />
       ))}
       {images.length > 1 && (
         <span className="frames-badge">

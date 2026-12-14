@@ -3,6 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -25,7 +26,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - run: VITE_APP_VERSION="site $(date -u +%Y-%m-%d) · ${GITHUB_SHA::7}" npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

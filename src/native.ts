@@ -29,14 +29,16 @@ export async function saveTextFile(name: string, text: string, mime: string): Pr
   await Share.share({ title: name, files: [uri], dialogTitle: 'Salvar backup' })
 }
 
-/* ---------------- rest timer notification ---------------- */
+/* ---------------- notification permission ---------------- */
 
-const REST_ID = 1
 let permission: Promise<boolean> | null = null
 
+/** Asks once for permission to show notifications (needed for the workout card on Android 13+). */
 function canNotify(): Promise<boolean> {
   permission ??= (async () => {
     try {
+      // Versions up to 1.0.8 scheduled a separate "rest is over" notification: drop any left over.
+      LocalNotifications.cancel({ notifications: [{ id: 1 }] }).catch(() => {})
       let { display } = await LocalNotifications.checkPermissions()
       if (display === 'prompt' || display === 'prompt-with-rationale') display = (await LocalNotifications.requestPermissions()).display
       return display === 'granted'
@@ -45,22 +47,6 @@ function canNotify(): Promise<boolean> {
     }
   })()
   return permission
-}
-
-/**
- * Notifies when the rest ends, so the alert also arrives with the screen locked or the app
- * in the background (where the in-page beep can't play). Replaces any previous one.
- */
-export async function scheduleRestEnd(at: number): Promise<void> {
-  if (!isNative() || at <= Date.now() || !(await canNotify())) return
-  try {
-    await LocalNotifications.cancel({ notifications: [{ id: REST_ID }] })
-    await LocalNotifications.schedule({
-      notifications: [{ id: REST_ID, title: 'Descanso acabou', body: 'Bora para a próxima série!', schedule: { at: new Date(at), allowWhileIdle: true } }],
-    })
-  } catch {
-    /* notifications are a bonus: the in-app timer still works */
-  }
 }
 
 /* ---------------- workout on the lock screen ---------------- */
@@ -119,14 +105,5 @@ export function onLiveAction(cb: (a: LiveAction) => void): () => void {
   const handle = WorkoutLive.addListener('action', cb)
   return () => {
     handle.then((h) => h.remove())
-  }
-}
-
-export async function cancelRestEnd(): Promise<void> {
-  if (!isNative()) return
-  try {
-    await LocalNotifications.cancel({ notifications: [{ id: REST_ID }] })
-  } catch {
-    /* ignore */
   }
 }

@@ -6,20 +6,22 @@ import { db, type Workout } from '../db'
 import { SPLITS } from '../programs'
 import { dayKey, startOfWeek } from '../session'
 import { relativeDays } from '../utils'
+import { useNow } from '../hooks'
 
 const WEEKDAYS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D']
 
 function WeekStrip() {
+  const now = useNow(60_000)
+  const monday = startOfWeek(now)
+  const mondayTs = monday.getTime()
   const days = useLiveQuery(async () => {
-    const monday = startOfWeek(Date.now())
-    const sessions = await db.sessions.where('startedAt').aboveOrEqual(monday.getTime()).toArray()
+    const sessions = await db.sessions.where('startedAt').aboveOrEqual(mondayTs).toArray()
     return {
       set: new Set(sessions.map((s) => dayKey(s.startedAt))),
       cardio: sessions.reduce((acc, s) => acc + (s.cardioDone?.minutes ?? 0), 0),
     }
-  }, [])
-  const monday = startOfWeek(Date.now())
-  const todayKey = dayKey(Date.now())
+  }, [mondayTs])
+  const todayKey = dayKey(now)
   const count = days?.set.size ?? 0
 
   return (

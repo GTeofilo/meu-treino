@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { db, ensureDbResponsive } from './db'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { prefetchWorkoutPhotos } from './imageCache'
 import { isNative, liveStop } from './native'
+import { APK_URL, useAvailableUpdate } from './update'
 import { ExerciseDetail } from './pages/ExerciseDetail'
 import { ExerciseForm } from './pages/ExerciseForm'
 import { Exercises } from './pages/Exercises'
@@ -37,6 +39,7 @@ export default function App() {
     <div className="app">
       <DbWatchdog />
       <LiveCleanup />
+      <PhotoPrefetch />
       <Routes>
         <Route path="/" element={<Workouts />} />
         <Route path="/treinos/novo" element={<WorkoutEdit key="novo" />} />
@@ -56,6 +59,7 @@ export default function App() {
         <Route path="/mais" element={<More />} />
         <Route path="*" element={<Workouts />} />
       </Routes>
+      {!inSession && <UpdateBanner />}
       {!inSession && (
         <nav className="tabbar">
           {TABS.map((t) => (
@@ -130,4 +134,42 @@ function LiveCleanup() {
     if (active === 0) liveStop()
   }, [active])
   return null
+}
+
+/**
+ * Android app: stores the photos of the saved workouts on the phone (after opening, and when
+ * the connection comes back), so they show at the gym without internet.
+ */
+function PhotoPrefetch() {
+  useEffect(() => {
+    const run = () => prefetchWorkoutPhotos().catch(() => {})
+    const t = setTimeout(run, 3000)
+    window.addEventListener('online', run)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener('online', run)
+    }
+  }, [])
+  return null
+}
+
+/** Android app: a newer version is published. Hidden after "Agora não" until the next version. */
+function UpdateBanner() {
+  const { version, dismissed, dismiss } = useAvailableUpdate()
+  if (!version || dismissed) return null
+  return (
+    <div className="update-banner" role="status">
+      <span>
+        Nova versão <strong>{version}</strong> disponível. Baixe e instale por cima: seus dados são mantidos.
+      </span>
+      <div className="row-actions">
+        <a className="btn btn-primary btn-sm" href={APK_URL} target="_blank" rel="noreferrer">
+          Baixar
+        </a>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={dismiss}>
+          Agora não
+        </button>
+      </div>
+    </div>
+  )
 }

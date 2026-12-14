@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useObjectUrl } from '../components/ExerciseMedia'
+import { Photo } from '../components/ExerciseMedia'
+import { useObjectUrl } from '../hooks'
 import { PageHeader } from '../components/PageHeader'
 import { db, type Exercise } from '../db'
 import { MUSCLE_GROUPS } from '../muscles'
-import { imageUrl, uid, youtubeId } from '../utils'
+import { uid, youtubeId } from '../utils'
 
 const MAX_MEDIA_MB = 60
 
@@ -144,7 +145,7 @@ export function ExerciseForm() {
           {previewUrl && mediaType === 'video' && <video className="video" src={previewUrl} controls playsInline muted />}
           {previewUrl && mediaType === 'image' && <img className="media-img" src={previewUrl} alt="Prévia" />}
           {!previewUrl && original?.images[0] && (
-            <img className="media-img dim" src={imageUrl(original.images[0])} alt="Imagem atual da base" />
+            <Photo className="media-img dim" path={original.images[0]} alt="Imagem atual da base" />
           )}
           <div className="row-actions">
             <label className="btn btn-ghost">

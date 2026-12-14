@@ -4,6 +4,7 @@ import { db, type Program } from '../db'
 import { nextStep, phaseDurationLabel, phaseEnd, phaseMinSessions, sessionsPerWeekMin } from '../programs'
 import { dayKey } from '../session'
 import { formatDate } from '../utils'
+import { useNow } from '../hooks'
 
 const DAY = 86400000
 const isWeekday = (ts: number) => {
@@ -25,6 +26,7 @@ function weekdaysLeft(from: number, end: number) {
  * minimum number of sessions to move on (only Monday–Friday sessions count).
  */
 export function PhaseCard({ program }: { program: Program }) {
+  const now = useNow(60_000)
   const start = program.phaseStart ?? program.createdAt
   const end = phaseEnd(program.goal, program.level, start)
   const min = phaseMinSessions(program.goal, program.split, program.level, start)
@@ -42,7 +44,6 @@ export function PhaseCard({ program }: { program: Program }) {
   }, [start])
 
   if (!done) return null
-  const now = Date.now()
   const totalDays = Math.round((end - start) / DAY)
   const elapsed = Math.min(totalDays, Math.max(0, Math.floor((now - start) / DAY)))
   const timeOver = now >= end

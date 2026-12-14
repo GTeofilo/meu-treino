@@ -6,23 +6,15 @@ import { CardioCard } from '../components/CardioCard'
 import { ExerciseMedia, ExerciseThumb } from '../components/ExerciseMedia'
 import { SwapPicker } from '../components/SwapPicker'
 import { db, type Session, type SetLog, type WorkoutItem } from '../db'
+import { useNow } from '../hooks'
+import { prefetchWorkoutPhotos } from '../imageCache'
 import { buildLiveState, type LiveAction } from '../live'
-import { cancelRestEnd, liveStop, liveUpdate, onLiveAction, scheduleRestEnd } from '../native'
+import { isNative, liveStop, liveUpdate, onLiveAction } from '../native'
 import { cardioMinutes } from '../programs'
 import { setDefaults } from '../sets'
 import { formatClock, formatNumber, parseNumber } from '../utils'
 
 type Draft = { weight?: string; reps?: string }
-
-function useNow(intervalMs: number, enabled = true) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!enabled) return
-    const t = setInterval(() => setNow(Date.now()), intervalMs)
-    return () => clearInterval(t)
-  }, [intervalMs, enabled])
-  return now
-}
 
 /** Keeps the screen on during the workout (Android Chrome supports this). */
 function useWakeLock() {
@@ -77,6 +69,9 @@ export function SessionRun() {
   const [params, setParams] = useSearchParams()
   const openUid = params.get('ex')
   useWakeLock()
+  useEffect(() => {
+    prefetchWorkoutPhotos().catch(() => {})
+  }, [])
 
   const session = useLiveQuery(() => db.sessions.get(sessionId), [sessionId])
   const logs = useLiveQuery(() => db.sets.where('sessionId').equals(sessionId).toArray(), [sessionId])
@@ -111,12 +106,8 @@ export function SessionRun() {
   // Rest timer and aerobic stopwatch are stored in the session, so they keep running while moving
   // between screens and survive Android closing the app in the background.
   const rest = session?.restTimer ?? null
-  /** keepNotification: leave an already delivered "rest is over" notification on screen. */
-  const setRest = (next: Session['restTimer'] | null, keepNotification = false) => {
-    db.sessions.update(sessionId, { restTimer: next ?? undefined })
-    if (next) scheduleRestEnd(next.end)
-    else if (!keepNotification) cancelRestEnd()
-  }
+  // In the Android app the workout card alerts when the app is not on screen (see WorkoutService).
+  const setRest = (next: Session['restTimer'] | null) => db.sessions.update(sessionId, { restTimer: next ?? undefined })
   const now = useNow(250, rest != null)
   const clock = useNow(1000)
   const restLeft = rest ? (rest.end - now) / 1000 : 0
@@ -145,6 +136,8 @@ export function SessionRun() {
   useEffect(() => {
     if (!rest || restLeft > 0 || beeped.current) return
     beeped.current = true
+    // App in the background or phone locked: the workout card does the alert (one alert, not two).
+    if (isNative() && document.visibilityState !== 'visible') return
     navigator.vibrate?.([250, 120, 250])
     beep()
   }, [rest, restLeft])
@@ -185,12 +178,17 @@ export function SessionRun() {
 
   /* ---------------- data helpers ---------------- */
 
-  const upsert = (item: WorkoutItem, setIndex: number, patch: Partial<SetLog>) =>
+  /**
+   * Writes one set. `patch` may be computed from the stored row: writes run in order, so it sees
+   * values typed just before (the screen's copy can still be a few ms behind).
+   */
+  const upsert = (item: WorkoutItem, setIndex: number, patchOrFn: Partial<SetLog> | ((existing?: SetLog) => Partial<SetLog>)) =>
     db.transaction('rw', db.sets, async () => {
       const existing = await db.sets
         .where('[sessionId+itemUid+setIndex]')
         .equals([sessionId, item.uid, setIndex])
         .first()
+      const patch = typeof patchOrFn === 'function' ? patchOrFn(existing) : patchOrFn
       if (existing) await db.sets.update(existing.id!, patch)
       else
         await db.sets.add({
@@ -224,13 +222,15 @@ export function SessionRun() {
 
   const toggleDone = async (item: WorkoutItem, setIndex: number) => {
     unlockAudio()
-    const log = logMap.get(key(item.uid, setIndex))
-    if (log?.done) {
-      await upsert(item, setIndex, { done: false })
-      return
-    }
     const def = defaultsFor(item, setIndex)
-    await completeSet(item, setIndex, { weight: log?.weight ?? def.weight, reps: log?.reps ?? def.reps })
+    let completed = false
+    await upsert(item, setIndex, (existing) => {
+      if (existing?.done) return { done: false }
+      completed = true
+      // Values from the stored row: a weight typed right before tapping ✓ is already saved there.
+      return { done: true, weight: existing?.weight ?? def.weight, reps: existing?.reps ?? def.reps, at: Date.now() }
+    })
+    if (completed && item.restSec > 0) setRest({ end: Date.now() + item.restSec * 1000, total: item.restSec })
   }
 
   const completeSet = async (item: WorkoutItem, setIndex: number, values: Pick<SetLog, 'weight' | 'reps'>) => {
@@ -281,7 +281,6 @@ export function SessionRun() {
       await db.sets.where('sessionId').equals(sessionId).filter((s) => !s.done).delete()
       await db.sessions.update(sessionId, { finishedAt: Date.now(), restTimer: undefined })
     })
-    cancelRestEnd()
     liveStop()
     navigate(`/historico/${sessionId}`, { replace: true })
   }
@@ -292,7 +291,6 @@ export function SessionRun() {
       await db.sets.where('sessionId').equals(sessionId).delete()
       await db.sessions.delete(sessionId)
     })
-    cancelRestEnd()
     liveStop()
     navigate('/', { replace: true })
   }

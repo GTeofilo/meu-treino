@@ -46,3 +46,22 @@ export function checkBackup(data: unknown): BackupData {
     sets: (d.sets as unknown[]) ?? [],
   }
 }
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** What the file holds, shown before restoring it. */
+export function summarizeBackup(d: BackupData): string {
+  const date = d.exportedAt ? new Date(d.exportedAt) : null
+  const when =
+    date && !Number.isNaN(date.getTime())
+      ? `Backup de ${date.toLocaleDateString('pt-BR')} às ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+      : 'Backup sem data'
+  const finished = d.sessions.filter((s) => (s as { finishedAt?: number }).finishedAt).length
+  const custom = d.exercises.filter((e) => (e as { source?: string }).source === 'custom').length
+  return [
+    `${when}:`,
+    `• ${plural(d.workouts.length, 'treino montado', 'treinos montados')}`,
+    `• ${plural(finished, 'treino feito', 'treinos feitos')} no histórico (${plural(d.sets.length, 'série', 'séries')})`,
+    `• ${plural(custom, 'exercício próprio', 'exercícios próprios')}`,
+  ].join('\n')
+}

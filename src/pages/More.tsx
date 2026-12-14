@@ -13,9 +13,10 @@ import {
   type Appearance,
 } from '../appearance'
 import { PageHeader } from '../components/PageHeader'
-import { BACKUP_APP, BACKUP_VERSION, checkBackup, type BackupData } from '../backup'
+import { BACKUP_APP, BACKUP_VERSION, checkBackup, summarizeBackup, type BackupData } from '../backup'
 import { db, requestPersistentStorage, type Exercise, type Program, type Session, type SetLog, type Workout } from '../db'
 import { isNative, saveTextFile } from '../native'
+import { APK_URL, APP_VERSION, useAvailableUpdate } from '../update'
 
 const blobToDataUrl = (blob: Blob) =>
   new Promise<string>((resolve, reject) => {
@@ -42,14 +43,17 @@ async function exportBackup() {
   await saveTextFile(`meu-treino-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data), 'application/json')
 }
 
-async function importBackup(file: File): Promise<string> {
+async function readBackup(file: File): Promise<BackupData> {
   let raw: unknown
   try {
     raw = JSON.parse(await file.text())
   } catch {
     throw new Error('Arquivo não é um backup deste app.')
   }
-  const data = checkBackup(raw)
+  return checkBackup(raw)
+}
+
+async function restoreBackup(data: BackupData): Promise<string> {
   // Rebuild blobs before opening the transaction: awaiting fetch inside it would close it.
   const exercises: Exercise[] = await Promise.all(
     (data.exercises as (Exercise & { media?: string })[]).map(async (e) => ({
@@ -77,20 +81,29 @@ const errText = (e: unknown) => {
   return `${err?.name && err.name !== 'Error' ? `${err.name}: ` : ''}${err?.message ?? String(e)}`
 }
 
-const APK_URL = 'https://github.com/GTeofilo/meu-treino/releases/latest/download/meu-treino.apk'
-
 /** Link to the Android app: download on the website, update inside the installed app. */
 function AndroidApp() {
   const native = isNative()
+  const update = useAvailableUpdate()
   return (
     <section className="card card-col">
       <h2 className="section-title">App Android</h2>
+      {native && (
+        <p className="small">
+          Versão instalada: <strong>{APP_VERSION}</strong>
+          {update.version ? (
+            <span className="ok-text"> · nova versão {update.version} disponível</span>
+          ) : (
+            <span className="muted"> · atualizada</span>
+          )}
+        </p>
+      )}
       <p className="muted small">
         {native
           ? 'Para atualizar, baixe a versão mais recente e instale por cima desta. Seus dados são mantidos.'
           : 'Versão instalável (APK) com os dados guardados no próprio app, fora do Chrome. Os dados não passam sozinhos do site para o app: use Exportar backup aqui e Restaurar backup no app.'}
       </p>
-      <a className="btn btn-ghost btn-block" href={APK_URL} target="_blank" rel="noreferrer">
+      <a className={`btn btn-block ${native && update.version ? 'btn-primary' : 'btn-ghost'}`} href={APK_URL} target="_blank" rel="noreferrer">
         {native ? 'Baixar a versão mais recente' : 'Baixar o app Android (APK)'}
       </a>
     </section>
@@ -290,7 +303,6 @@ function AppearanceSettings() {
 function DbDoctor() {
   const [lines, setLines] = useState<string[]>([])
   const [running, setRunning] = useState(false)
-  const version = new URL(import.meta.url).pathname.split('/').pop()
 
   const test = async () => {
     setRunning(true)
@@ -353,7 +365,7 @@ function DbDoctor() {
       <button type="button" className="btn btn-danger-ghost btn-block" onClick={reset}>
         Apagar dados e recomeçar
       </button>
-      <p className="muted small">Versão: {version}</p>
+      <p className="muted small">Versão: {APP_VERSION}</p>
     </section>
   )
 }
@@ -370,11 +382,15 @@ export function More() {
     })
   }, [])
 
-  const onImport = async (file: File | undefined) => {
+  const onImport = async (input: HTMLInputElement) => {
+    const file = input.files?.[0]
+    input.value = '' // picking the same file again must trigger it again
     if (!file) return
-    if (!confirm('Restaurar este backup? Todos os dados atuais do app serão substituídos.')) return
     try {
-      setMessage(await importBackup(file))
+      const data = await readBackup(file)
+      // Show what is in the file before replacing everything.
+      if (!confirm(`${summarizeBackup(data)}\n\nRestaurar? Todos os dados atuais do app serão substituídos.`)) return
+      setMessage(await restoreBackup(data))
     } catch (err) {
       setMessage(`Erro ao importar: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -406,7 +422,7 @@ export function More() {
           </button>
           <label className="btn btn-ghost btn-block">
             Restaurar backup
-            <input type="file" accept="application/json,.json" hidden onChange={(e) => onImport(e.target.files?.[0])} />
+            <input type="file" accept="application/json,.json" hidden onChange={(e) => onImport(e.target)} />
           </label>
           {message && <p className="small">{message}</p>}
         </section>

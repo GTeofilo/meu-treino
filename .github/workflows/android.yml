@@ -6,6 +6,8 @@ name: Android APK
 on:
   push:
     branches: [main]
+    # Documentation-only changes don't need a new app version.
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -20,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history, for the release notes
 
       - name: Check signing key
         env:
@@ -36,6 +40,8 @@ jobs:
           cache: npm
 
       - name: Build web app
+        env:
+          VITE_APP_VERSION: 1.0.${{ github.run_number }}
         run: |
           npm ci
           npm test
@@ -65,14 +71,22 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/meu-treino.apk"
           rm -f "$ANDROID_KEYSTORE_PATH"
 
+      - name: Release notes
+        # Every commit since the previous version, not only the last one.
+        run: |
+          prev=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          {
+            echo "App Android do Meu Treino. Baixe o arquivo **meu-treino.apk** abaixo no celular e instale por cima da versão anterior (seus dados são mantidos)."
+            echo
+            echo "### Alterações"
+            if [ -n "$prev" ]; then git log --no-merges --format='- %s' "$prev..HEAD"; else git log --no-merges --format='- %s' -10; fi
+          } > "$RUNNER_TEMP/notes.md"
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Meu Treino 1.0.${{ github.run_number }}
-          body: |
-            App Android do Meu Treino. Baixe o arquivo **meu-treino.apk** abaixo no celular e instale por cima da versão anterior (seus dados são mantidos).
-
-            Alterações: ${{ github.event.head_commit.message }}
+          body_path: ${{ runner.temp }}/notes.md
           make_latest: true
           files: meu-treino.apk
