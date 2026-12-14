@@ -26,10 +26,59 @@ export const LIGHT_ACCENTS = ['#4d7c0f', '#047857', '#0e7490', '#2563eb', '#6d28
 export function loadAppearance(): Appearance {
   try {
     const raw = localStorage.getItem(KEY)
-    return raw ? { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) } : DEFAULT_APPEARANCE
+    const a: Appearance = raw ? { ...DEFAULT_APPEARANCE, ...JSON.parse(raw) } : DEFAULT_APPEARANCE
+    // An invalid colour (e.g. saved from a phone colour picker that returned "") made the accent
+    // transparent: fall back to the default.
+    return {
+      ...a,
+      theme: a.theme === 'light' ? 'light' : 'dark',
+      accentDark: normalizeHex(a.accentDark) ?? DEFAULT_APPEARANCE.accentDark,
+      accentLight: normalizeHex(a.accentLight) ?? DEFAULT_APPEARANCE.accentLight,
+    }
   } catch {
     return DEFAULT_APPEARANCE
   }
+}
+
+/**
+ * Returns the colour as lowercase #rrggbb, or null if it isn't a usable colour.
+ * Accepts #rgb, #rrggbb and #rrggbbaa (alpha dropped: the accent must be opaque).
+ */
+export function normalizeHex(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const v = value.trim().toLowerCase()
+  const short = v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/)
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`
+  const long = v.match(/^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/)
+  return long ? `#${long[1]}` : null
+}
+
+/** h 0–360, s and l 0–100 → #rrggbb. */
+export function hslToHex(h: number, s: number, l: number): string {
+  const sat = s / 100
+  const light = l / 100
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12
+    const c = light - sat * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1))
+    return Math.round(c * 255)
+      .toString(16)
+      .padStart(2, '0')
+  }
+  return `#${f(0)}${f(8)}${f(4)}`
+}
+
+/** #rrggbb → [h 0–360, s 0–100, l 0–100]. */
+export function hexToHsl(hex: string): [number, number, number] {
+  const n = parseInt((normalizeHex(hex) ?? '#000000').slice(1), 16)
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  const d = max - min
+  if (d === 0) return [0, 0, Math.round(l * 100)]
+  const s = d / (1 - Math.abs(2 * l - 1))
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [Math.round((h * 60 + 360) % 360), Math.round(s * 100), Math.round(l * 100)]
 }
 
 /** Saves and applies. Throws if the browser refuses to store it (e.g. image too big). */

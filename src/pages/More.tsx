@@ -3,8 +3,11 @@ import {
   DARK_ACCENTS,
   DEFAULT_APPEARANCE,
   LIGHT_ACCENTS,
+  hexToHsl,
+  hslToHex,
   imageToDataUrl,
   loadAppearance,
+  normalizeHex,
   saveAppearance,
   type Appearance,
 } from '../appearance'
@@ -109,7 +112,26 @@ function AppearanceSettings() {
   }
   const dark = a.theme === 'dark'
   const accent = dark ? a.accentDark : a.accentLight
-  const setAccent = (c: string) => update(dark ? { accentDark: c } : { accentLight: c })
+  const setAccent = (c: string) => {
+    const hex = normalizeHex(c)
+    if (hex) update(dark ? { accentDark: hex } : { accentLight: hex })
+  }
+  // Own colour picker: the phone's native one (input type="color") is unreliable in the Android app.
+  const [custom, setCustom] = useState<[number, number, number] | null>(null)
+  /** Lightness range that keeps the accent readable on the theme background. */
+  const [minL, maxL] = dark ? [45, 85] : [18, 50]
+  const openCustom = () => {
+    if (custom) return setCustom(null)
+    const [h, sat, l] = hexToHsl(accent)
+    setCustom([h, Math.max(sat, 60), Math.min(maxL, Math.max(minL, l))])
+  }
+  const setCustomPart = (i: 0 | 2, value: number) => {
+    if (!custom) return
+    const next: [number, number, number] = [...custom]
+    next[i] = value
+    setCustom(next)
+    setAccent(hslToHex(...next))
+  }
 
   const pickImage = async (file: File | undefined) => {
     if (!file) return
@@ -146,11 +168,50 @@ function AppearanceSettings() {
             onClick={() => setAccent(c)}
           />
         ))}
-        <label className="swatch swatch-custom" title="Outra cor" style={{ background: accent }}>
+        <button
+          type="button"
+          className={`swatch swatch-custom ${custom ? 'on' : ''}`}
+          title="Outra cor"
+          aria-label="Escolher outra cor"
+          aria-expanded={!!custom}
+          style={{ background: accent }}
+          onClick={openCustom}
+        >
           <span aria-hidden>＋</span>
-          <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} aria-label="Escolher outra cor" />
-        </label>
+        </button>
       </div>
+      {custom && (
+        <div className="color-picker">
+          <label className="field">
+            <span>Tom</span>
+            <input
+              type="range"
+              className="hue-range"
+              min={0}
+              max={359}
+              value={custom[0]}
+              onChange={(e) => setCustomPart(0, Number(e.target.value))}
+            />
+          </label>
+          <label className="field">
+            <span>Claridade</span>
+            <input
+              type="range"
+              className="light-range"
+              min={minL}
+              max={maxL}
+              value={custom[2]}
+              style={{
+                background: `linear-gradient(to right, ${hslToHex(custom[0], custom[1], minL)}, ${hslToHex(custom[0], custom[1], maxL)})`,
+              }}
+              onChange={(e) => setCustomPart(2, Number(e.target.value))}
+            />
+          </label>
+          <div className="color-preview" style={{ background: accent, color: 'var(--accent-ink)' }}>
+            {accent}
+          </div>
+        </div>
+      )}
 
       <span className="small muted">Imagem de fundo</span>
       {a.image ? (
