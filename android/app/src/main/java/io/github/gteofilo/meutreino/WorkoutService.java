@@ -73,6 +73,10 @@ public class WorkoutService extends Service {
     private static final String ACTION_REPS_UP = "repsUp";
     private static final String ACTION_DONE = "done";
     private static final String ACTION_NEXT = "next";
+    private static final String ACTION_REST_MINUS = "restMinus";
+    private static final String ACTION_REST_PLUS = "restPlus";
+    private static final String ACTION_REST_SKIP = "restSkip";
+    private static final long REST_STEP = 15000;
     private static final String ACTION_MUSIC_PREV = "musicPrev";
     private static final String ACTION_MUSIC_PLAY = "musicPlay";
     private static final String ACTION_MUSIC_NEXT = "musicNext";
@@ -103,6 +107,8 @@ public class WorkoutService extends Service {
     /** Last ± tap on the card: app updates arriving right after it must not undo the new value. */
     private long lastEditAt;
     private String lastEditKey = "";
+    /** Rest changed on the card: late updates from the app keep the card's rest for a moment. */
+    private long restEditAt;
     /** Exercise left with "Próximo": late updates still showing it are ignored for a while. */
     private String leftUid;
     private long leftAt;
@@ -161,6 +167,7 @@ public class WorkoutService extends Service {
             if (s.uid.equals(leftUid) && SystemClock.uptimeMillis() - leftAt < 5000) return;
             leftUid = null;
         }
+        if (old != null && SystemClock.uptimeMillis() - restEditAt < 3000) s.restEnd = old.restEnd;
         if (s.restEnd > 0) lastRestEnd = s.restEnd;
         if (old != null && editKey(s).equals(lastEditKey) && SystemClock.uptimeMillis() - lastEditAt < 2000) {
             s.weight = old.weight;
@@ -240,6 +247,33 @@ public class WorkoutService extends Service {
         }
         State s = state;
         if (s == null) return;
+        if (ACTION_REST_MINUS.equals(action) || ACTION_REST_PLUS.equals(action) || ACTION_REST_SKIP.equals(action)) {
+            long now = System.currentTimeMillis();
+            if (s.restEnd <= now) return;
+            int seconds;
+            if (ACTION_REST_PLUS.equals(action)) {
+                s.restEnd += REST_STEP;
+                seconds = 15;
+            } else if (ACTION_REST_MINUS.equals(action) && s.restEnd - REST_STEP > now + 1000) {
+                s.restEnd -= REST_STEP;
+                seconds = -15;
+            } else {
+                s.restEnd = 0; // skipped (or −15s past the end): no "Descanso acabou" either
+                seconds = 0;
+            }
+            lastRestEnd = s.restEnd;
+            if (s.nextState != null) s.nextState.restEnd = s.restEnd;
+            restEditAt = SystemClock.uptimeMillis();
+            JSObject data = new JSObject();
+            data.put("type", "rest");
+            data.put("uid", s.uid);
+            data.put("setIndex", s.setIndex);
+            data.put("seconds", seconds);
+            WorkoutLivePlugin.emit(data);
+            render();
+            scheduleRestOver();
+            return;
+        }
         if (ACTION_NEXT.equals(action)) {
             if (s.nextLabel == null) return;
             emit("next", s);
@@ -411,6 +445,10 @@ public class WorkoutService extends Service {
         big.setOnClickPendingIntent(R.id.live_weight_up, buttonIntent(ACTION_WEIGHT_UP));
         big.setOnClickPendingIntent(R.id.live_reps_down, buttonIntent(ACTION_REPS_DOWN));
         big.setOnClickPendingIntent(R.id.live_reps_up, buttonIntent(ACTION_REPS_UP));
+        big.setViewVisibility(R.id.live_rest_controls, resting ? View.VISIBLE : View.GONE);
+        big.setOnClickPendingIntent(R.id.live_rest_minus, buttonIntent(ACTION_REST_MINUS));
+        big.setOnClickPendingIntent(R.id.live_rest_plus, buttonIntent(ACTION_REST_PLUS));
+        big.setOnClickPendingIntent(R.id.live_rest_skip, buttonIntent(ACTION_REST_SKIP));
         big.setViewVisibility(R.id.live_next, s.nextLabel != null ? View.VISIBLE : View.GONE);
         if (s.nextLabel != null) big.setTextViewText(R.id.live_next, "Próximo: " + s.nextLabel + " ›");
         big.setOnClickPendingIntent(R.id.live_next, buttonIntent(ACTION_NEXT));

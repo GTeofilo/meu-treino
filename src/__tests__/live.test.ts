@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Session, SetLog, WorkoutItem } from '../db'
-import { buildLiveState } from '../live'
+import { applyRestAction, buildLiveState } from '../live'
 
 const item = (uid: string, exerciseId: string, sets = 3): WorkoutItem => ({ uid, exerciseId, sets, reps: '8-12', restSec: 90 })
 const session = (over: Partial<Session> = {}): Session => ({
@@ -73,5 +73,23 @@ describe('buildLiveState', () => {
   it('tela do aeróbico', () => {
     const cardio = { min: 10, max: 15, intensity: 'Moderado' as const, modality: 'Bike', weekly: '', frequency: '' }
     expect(buildLiveState(session({ cardio }), [], undefined, nameOf, 'cardio')).toMatchObject({ exercise: 'Aeróbico', detail: 'Meta: 10 a 15 min', setIndex: -1 })
+  })
+})
+
+describe('applyRestAction', () => {
+  const rest = { end: 100_000, total: 90 }
+  it('+15s soma ao fim e ao total', () => {
+    expect(applyRestAction(rest, 15, 50_000)).toEqual({ end: 115_000, total: 105 })
+  })
+  it('−15s tira do fim', () => {
+    expect(applyRestAction(rest, -15, 50_000)).toEqual({ end: 85_000, total: 90 })
+  })
+  it('−15s além do fim encerra o descanso', () => {
+    expect(applyRestAction(rest, -15, 90_000)).toBeNull()
+  })
+  it('pular encerra; sem descanso não faz nada', () => {
+    expect(applyRestAction(rest, 0, 50_000)).toBeNull()
+    expect(applyRestAction(undefined, 15, 50_000)).toBeNull()
+    expect(applyRestAction(rest, 15, 120_000)).toBeNull()
   })
 })

@@ -9,7 +9,7 @@ import { db, type Session, type SetLog, type WorkoutItem } from '../db'
 import { useNow } from '../hooks'
 import { prefetchWorkoutPhotos } from '../imageCache'
 import { loadPlaylist } from '../music'
-import { buildLiveState, type LiveAction } from '../live'
+import { applyRestAction, buildLiveState, type LiveAction } from '../live'
 import { isNative, liveStop, liveUpdate, onLiveAction } from '../native'
 import { cardioMinutes } from '../programs'
 import { setDefaults } from '../sets'
@@ -307,6 +307,14 @@ export function SessionRun() {
   /** Buttons on the lock screen notification (always the latest handler, so it sees current data). */
   // oxlint-disable-next-line react/refs
   liveHandler.current = (a: LiveAction) => {
+    if (a.type === 'rest') {
+      // Reads the stored timer: several taps may arrive at once after the app was asleep.
+      db.transaction('rw', db.sessions, async () => {
+        const current = await db.sessions.get(sessionId)
+        await db.sessions.update(sessionId, { restTimer: applyRestAction(current?.restTimer, a.seconds ?? 0, Date.now()) ?? undefined })
+      })
+      return
+    }
     const idx = session.items.findIndex((it) => it.uid === a.uid)
     const item = session.items[idx]
     if (!item) return

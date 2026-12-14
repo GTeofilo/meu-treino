@@ -149,7 +149,8 @@
             <Button
                 android:id="@+id/live_done"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="40dp"
+                android:minHeight="0dp"
                 android:layout_weight="1"
                 android:singleLine="true"
                 android:text="✓ Concluir série" />
@@ -157,11 +158,60 @@
             <Button
                 android:id="@+id/live_next"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="40dp"
+                android:minHeight="0dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:singleLine="true" />
+        </LinearLayout>
+
+        <!-- Rest controls, only while resting. -->
+        <LinearLayout
+            android:id="@+id/live_rest_controls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/live_rest_minus"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:contentDescription="Diminuir descanso em 15 segundos"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:singleLine="true"
+                android:text="−15s" />
+
+            <Button
+                android:id="@+id/live_rest_plus"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:contentDescription="Aumentar descanso em 15 segundos"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:singleLine="true"
+                android:text="+15s" />
+
+            <Button
+                android:id="@+id/live_rest_skip"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:contentDescription="Pular descanso"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:singleLine="true"
+                android:text="Pular ⏭" />
         </LinearLayout>
 
         <!-- Music: wide player controls across the card. -->

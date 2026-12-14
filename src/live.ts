@@ -27,11 +27,23 @@ export interface LiveState {
 
 /** Tap on a notification button, sent back by the native side. */
 export interface LiveAction {
-  type: 'values' | 'done' | 'next'
+  type: 'values' | 'done' | 'next' | 'rest'
   uid: string
   setIndex: number
   weight?: number
   reps?: number
+  /** For 'rest': seconds added (+15/−15), or 0 to skip the rest. */
+  seconds?: number
+}
+
+type RestTimer = NonNullable<Session['restTimer']>
+
+/** Rest timer after a rest button on the card; null when the rest is over (skipped). */
+export function applyRestAction(rest: RestTimer | undefined, seconds: number, now: number): RestTimer | null {
+  if (!rest || rest.end <= now || seconds === 0) return null
+  const end = rest.end + seconds * 1000
+  if (end <= now) return null
+  return { end, total: seconds > 0 ? rest.total + seconds : rest.total }
 }
 
 type LiveSession = Pick<Session, 'items' | 'startedAt' | 'restTimer' | 'cardio' | 'cardioDone'>
