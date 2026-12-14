@@ -5,6 +5,7 @@ import {
   LIGHT_ACCENTS,
   hexToHsl,
   hslToHex,
+  inkFor,
   imageToDataUrl,
   loadAppearance,
   normalizeHex,
@@ -96,6 +97,107 @@ function AndroidApp() {
   )
 }
 
+/**
+ * Palette of colours that read well on the theme, plus an own picker (hue and lightness):
+ * the phone's native one (input type="color") is unreliable in the Android app.
+ * With allowDefault, the first swatch means "no colour chosen" (the theme's grey).
+ */
+function ColorChoice({
+  dark,
+  value,
+  onChange,
+  allowDefault = false,
+}: {
+  dark: boolean
+  value: string | undefined
+  onChange: (hex: string | undefined) => void
+  allowDefault?: boolean
+}) {
+  const [custom, setCustom] = useState<[number, number, number] | null>(null)
+  /** Lightness range that keeps the colour readable on the theme background. */
+  const [minL, maxL] = dark ? [45, 85] : [18, 50]
+  const shown = value ?? 'var(--muted)'
+
+  const openCustom = () => {
+    if (custom) return setCustom(null)
+    const [h, sat, l] = hexToHsl(value ?? (dark ? DEFAULT_APPEARANCE.accentDark : DEFAULT_APPEARANCE.accentLight))
+    setCustom([h, Math.max(sat, 60), Math.min(maxL, Math.max(minL, l))])
+  }
+  const setPart = (i: 0 | 2, n: number) => {
+    if (!custom) return
+    const next: [number, number, number] = [...custom]
+    next[i] = n
+    setCustom(next)
+    onChange(hslToHex(...next))
+  }
+  const pick = (c: string | undefined) => {
+    setCustom(null)
+    onChange(c === undefined ? undefined : (normalizeHex(c) ?? undefined))
+  }
+
+  return (
+    <>
+      <div className="swatches">
+        {allowDefault && (
+          <button
+            type="button"
+            className={`swatch swatch-default ${value === undefined ? 'on' : ''}`}
+            style={{ background: 'var(--muted)' }}
+            aria-label="Cinza (padrão)"
+            title="Cinza (padrão)"
+            onClick={() => pick(undefined)}
+          />
+        )}
+        {(dark ? DARK_ACCENTS : LIGHT_ACCENTS).map((c) => (
+          <button
+            key={c}
+            type="button"
+            className={`swatch ${value?.toLowerCase() === c ? 'on' : ''}`}
+            style={{ background: c }}
+            aria-label={`Cor ${c}`}
+            onClick={() => pick(c)}
+          />
+        ))}
+        <button
+          type="button"
+          className={`swatch swatch-custom ${custom ? 'on' : ''}`}
+          title="Outra cor"
+          aria-label="Escolher outra cor"
+          aria-expanded={!!custom}
+          style={{ background: shown }}
+          onClick={openCustom}
+        >
+          <span aria-hidden>＋</span>
+        </button>
+      </div>
+      {custom && (
+        <div className="color-picker">
+          <label className="field">
+            <span>Tom</span>
+            <input type="range" className="hue-range" min={0} max={359} value={custom[0]} onChange={(e) => setPart(0, Number(e.target.value))} />
+          </label>
+          <label className="field">
+            <span>Claridade</span>
+            <input
+              type="range"
+              min={minL}
+              max={maxL}
+              value={custom[2]}
+              style={{
+                background: `linear-gradient(to right, ${hslToHex(custom[0], custom[1], minL)}, ${hslToHex(custom[0], custom[1], maxL)})`,
+              }}
+              onChange={(e) => setPart(2, Number(e.target.value))}
+            />
+          </label>
+          <div className="color-preview" style={{ background: shown, color: inkFor(value ?? '#808080') }}>
+            {value ?? 'padrão'}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
 /** Theme, accent colour per theme and optional background image. */
 function AppearanceSettings() {
   const [a, setA] = useState<Appearance>(loadAppearance)
@@ -112,26 +214,16 @@ function AppearanceSettings() {
   }
   const dark = a.theme === 'dark'
   const accent = dark ? a.accentDark : a.accentLight
-  const setAccent = (c: string) => {
-    const hex = normalizeHex(c)
-    if (hex) update(dark ? { accentDark: hex } : { accentLight: hex })
-  }
-  // Own colour picker: the phone's native one (input type="color") is unreliable in the Android app.
-  const [custom, setCustom] = useState<[number, number, number] | null>(null)
-  /** Lightness range that keeps the accent readable on the theme background. */
-  const [minL, maxL] = dark ? [45, 85] : [18, 50]
-  const openCustom = () => {
-    if (custom) return setCustom(null)
-    const [h, sat, l] = hexToHsl(accent)
-    setCustom([h, Math.max(sat, 60), Math.min(maxL, Math.max(minL, l))])
-  }
-  const setCustomPart = (i: 0 | 2, value: number) => {
-    if (!custom) return
-    const next: [number, number, number] = [...custom]
-    next[i] = value
-    setCustom(next)
-    setAccent(hslToHex(...next))
-  }
+  const secondary = dark ? a.secondaryDark : a.secondaryLight
+  const setAccent = (hex: string) => update(dark ? { accentDark: hex } : { accentLight: hex })
+  const setSecondary = (hex: string | undefined) => update(dark ? { secondaryDark: hex } : { secondaryLight: hex })
+  const isDefault =
+    a.theme === DEFAULT_APPEARANCE.theme &&
+    a.accentDark === DEFAULT_APPEARANCE.accentDark &&
+    a.accentLight === DEFAULT_APPEARANCE.accentLight &&
+    !a.secondaryDark &&
+    !a.secondaryLight &&
+    !a.image
 
   const pickImage = async (file: File | undefined) => {
     if (!file) return
@@ -157,61 +249,10 @@ function AppearanceSettings() {
       </div>
 
       <span className="small muted">Cor de destaque do tema {dark ? 'escuro (com o preto)' : 'claro (com o branco)'}</span>
-      <div className="swatches">
-        {(dark ? DARK_ACCENTS : LIGHT_ACCENTS).map((c) => (
-          <button
-            key={c}
-            type="button"
-            className={`swatch ${accent.toLowerCase() === c ? 'on' : ''}`}
-            style={{ background: c }}
-            aria-label={`Cor ${c}`}
-            onClick={() => setAccent(c)}
-          />
-        ))}
-        <button
-          type="button"
-          className={`swatch swatch-custom ${custom ? 'on' : ''}`}
-          title="Outra cor"
-          aria-label="Escolher outra cor"
-          aria-expanded={!!custom}
-          style={{ background: accent }}
-          onClick={openCustom}
-        >
-          <span aria-hidden>＋</span>
-        </button>
-      </div>
-      {custom && (
-        <div className="color-picker">
-          <label className="field">
-            <span>Tom</span>
-            <input
-              type="range"
-              className="hue-range"
-              min={0}
-              max={359}
-              value={custom[0]}
-              onChange={(e) => setCustomPart(0, Number(e.target.value))}
-            />
-          </label>
-          <label className="field">
-            <span>Claridade</span>
-            <input
-              type="range"
-              className="light-range"
-              min={minL}
-              max={maxL}
-              value={custom[2]}
-              style={{
-                background: `linear-gradient(to right, ${hslToHex(custom[0], custom[1], minL)}, ${hslToHex(custom[0], custom[1], maxL)})`,
-              }}
-              onChange={(e) => setCustomPart(2, Number(e.target.value))}
-            />
-          </label>
-          <div className="color-preview" style={{ background: accent, color: 'var(--accent-ink)' }}>
-            {accent}
-          </div>
-        </div>
-      )}
+      <ColorChoice key={`accent-${a.theme}`} dark={dark} value={accent} onChange={(c) => c && setAccent(c)} />
+
+      <span className="small muted">Cor secundária (barra do prazo da fase)</span>
+      <ColorChoice key={`secondary-${a.theme}`} dark={dark} value={secondary} onChange={setSecondary} allowDefault />
 
       <span className="small muted">Imagem de fundo</span>
       {a.image ? (
@@ -232,8 +273,12 @@ function AppearanceSettings() {
       </div>
       <p className="muted small">A imagem fica escurecida no tema escuro e clareada no tema claro, para o texto continuar legível.</p>
       {msg && <p className="small warn-text">{msg}</p>}
-      {(a.theme !== DEFAULT_APPEARANCE.theme || accent !== (dark ? DEFAULT_APPEARANCE.accentDark : DEFAULT_APPEARANCE.accentLight) || a.image) && (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => update({ ...DEFAULT_APPEARANCE, image: undefined })}>
+      {!isDefault && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => update({ ...DEFAULT_APPEARANCE, secondaryDark: undefined, secondaryLight: undefined, image: undefined })}
+        >
           Voltar ao padrão
         </button>
       )}

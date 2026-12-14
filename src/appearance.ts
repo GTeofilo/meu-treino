@@ -10,6 +10,9 @@ export interface Appearance {
   theme: Theme
   accentDark: string
   accentLight: string
+  /** Second colour (phase deadline bar); undefined = the theme's grey. */
+  secondaryDark?: string
+  secondaryLight?: string
   /** Data URL of the background image, if any. */
   image?: string
 }
@@ -34,6 +37,8 @@ export function loadAppearance(): Appearance {
       theme: a.theme === 'light' ? 'light' : 'dark',
       accentDark: normalizeHex(a.accentDark) ?? DEFAULT_APPEARANCE.accentDark,
       accentLight: normalizeHex(a.accentLight) ?? DEFAULT_APPEARANCE.accentLight,
+      secondaryDark: normalizeHex(a.secondaryDark) ?? undefined,
+      secondaryLight: normalizeHex(a.secondaryLight) ?? undefined,
     }
   } catch {
     return DEFAULT_APPEARANCE
@@ -88,7 +93,7 @@ export function saveAppearance(a: Appearance) {
 }
 
 /** Text colour that stays readable on top of the accent (buttons, badges). */
-function inkFor(hex: string) {
+export function inkFor(hex: string) {
   const n = parseInt(hex.slice(1), 16)
   const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
     const c = v / 255
@@ -104,6 +109,9 @@ export function applyAppearance(a: Appearance) {
   root.dataset.theme = a.theme
   root.style.setProperty('--accent', accent)
   root.style.setProperty('--accent-ink', inkFor(accent))
+  const secondary = a.theme === 'dark' ? a.secondaryDark : a.secondaryLight
+  if (secondary) root.style.setProperty('--accent-2', secondary)
+  else root.style.removeProperty('--accent-2')
   if (a.image) {
     root.dataset.bg = 'image'
     root.style.setProperty('--bg-image', `url("${a.image}")`)
