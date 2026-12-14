@@ -5,8 +5,10 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { CardioCard } from '../components/CardioCard'
 import { ExerciseMedia, ExerciseThumb } from '../components/ExerciseMedia'
 import { SwapPicker } from '../components/SwapPicker'
-import { db, type SetLog, type WorkoutItem } from '../db'
+import { db, type Session, type SetLog, type WorkoutItem } from '../db'
+import { cancelRestEnd, scheduleRestEnd } from '../native'
 import { cardioMinutes } from '../programs'
+import { setDefaults } from '../sets'
 import { formatClock, formatNumber, parseNumber } from '../utils'
 
 type Draft = { weight?: string; reps?: string }
@@ -105,22 +107,28 @@ export function SessionRun() {
   const logMap = useMemo(() => new Map(logs?.map((l) => [key(l.itemUid, l.setIndex), l])), [logs])
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
 
-  // Rest timer lives here so it keeps running while moving between the list and an exercise.
-  const [rest, setRest] = useState<{ end: number; total: number } | null>(null)
+  // Rest timer and aerobic stopwatch are stored in the session, so they keep running while moving
+  // between screens and survive Android closing the app in the background.
+  const rest = session?.restTimer ?? null
+  /** keepNotification: leave an already delivered "rest is over" notification on screen. */
+  const setRest = (next: Session['restTimer'] | null, keepNotification = false) => {
+    db.sessions.update(sessionId, { restTimer: next ?? undefined })
+    if (next) scheduleRestEnd(next.end)
+    else if (!keepNotification) cancelRestEnd()
+  }
   const now = useNow(250, rest != null)
   const clock = useNow(1000)
   const restLeft = rest ? (rest.end - now) / 1000 : 0
   const beeped = useRef(false)
   const [swapOpen, setSwapOpen] = useState(false)
 
-  // Aerobic stopwatch (kept here so it survives switching screens).
-  const [cardioClock, setCardioClock] = useState<{ startedAt: number | null; accumulated: number }>({
-    startedAt: null,
-    accumulated: 0,
-  })
+  const cardioClock = session?.cardioClock ?? { startedAt: null, accumulated: 0 }
+  const setCardioClock = (next: NonNullable<Session['cardioClock']>) => db.sessions.update(sessionId, { cardioClock: next })
   const [cardioMin, setCardioMin] = useState('')
   const [cardioModality, setCardioModality] = useState('Bike')
   const cardioRunning = cardioClock.startedAt != null
+  /** Exact elapsed time at the moment of a tap (the displayed value updates once per second). */
+  const cardioElapsedNow = () => cardioClock.accumulated + (cardioClock.startedAt != null ? Date.now() - cardioClock.startedAt : 0)
   const cardioNow = useNow(1000, cardioRunning)
   const cardioElapsed = cardioClock.accumulated + (cardioClock.startedAt != null ? cardioNow - cardioClock.startedAt : 0)
   const cardioTargetHit = useRef(false)
@@ -140,12 +148,15 @@ export function SessionRun() {
     beep()
   }, [rest, restLeft])
 
+  const restEnd = rest?.end
   useEffect(() => {
-    if (!rest) return
-    beeped.current = rest.end <= Date.now()
-    const t = setTimeout(() => setRest(null), Math.max(0, rest.end - Date.now()) + 2000)
+    if (restEnd == null) return
+    beeped.current = restEnd <= Date.now()
+    const t = setTimeout(() => {
+      db.sessions.update(sessionId, { restTimer: undefined })
+    }, Math.max(0, restEnd + 2000 - Date.now()))
     return () => clearTimeout(t)
-  }, [rest])
+  }, [restEnd, sessionId])
 
   if (session === null || (session && session.finishedAt)) {
     return <Navigate to={session ? `/historico/${sessionId}` : '/'} replace />
@@ -182,21 +193,8 @@ export function SessionRun() {
   }
   const doneFor = (item: WorkoutItem) => logs.filter((l) => l.itemUid === item.uid && l.done).length
 
-  /**
-   * Default weight/reps for a set: last workout's same set when there is one;
-   * otherwise carry down whatever was filled (or suggested) in the set above.
-   */
-  const defaultsFor = (item: WorkoutItem, setIndex: number): { weight: number | null; reps: number | null } => {
-    const prev = previous?.get(item.exerciseId)
-    const prevSet = prev?.[setIndex]
-    const above = setIndex > 0 ? logMap.get(key(item.uid, setIndex - 1)) : undefined
-    if (setIndex > 0 && (above?.weight != null || !prevSet)) {
-      const up = defaultsFor(item, setIndex - 1)
-      return { weight: above?.weight ?? up.weight, reps: above?.reps ?? up.reps }
-    }
-    const targetReps = parseNumber(item.reps.match(/\d+/)?.[0] ?? '')
-    return { weight: prevSet?.weight ?? null, reps: prevSet?.reps ?? targetReps }
-  }
+  const defaultsFor = (item: WorkoutItem, setIndex: number) =>
+    setDefaults(item, setIndex, previous?.get(item.exerciseId), (i) => logMap.get(key(item.uid, i)))
 
   const onInput = (item: WorkoutItem, setIndex: number, field: 'weight' | 'reps', value: string) => {
     const k = key(item.uid, setIndex)
@@ -250,8 +248,10 @@ export function SessionRun() {
   const saveCardio = async () => {
     const minutes = parseNumber(cardioMin) ?? Math.round(cardioElapsed / 60000)
     if (!minutes) return
-    setCardioClock((c) => ({ startedAt: null, accumulated: c.accumulated + (c.startedAt ? Date.now() - c.startedAt : 0) }))
-    await db.sessions.update(sessionId, { cardioDone: { minutes, modality: cardioModality } })
+    await db.sessions.update(sessionId, {
+      cardioDone: { minutes, modality: cardioModality },
+      cardioClock: { startedAt: null, accumulated: cardioElapsedNow() },
+    })
     backToList()
   }
 
@@ -260,8 +260,9 @@ export function SessionRun() {
     if (done === 0 && !confirm('Nenhuma série foi concluída. Finalizar mesmo assim? O dia continua marcado como treinado.')) return
     await db.transaction('rw', db.sets, db.sessions, async () => {
       await db.sets.where('sessionId').equals(sessionId).filter((s) => !s.done).delete()
-      await db.sessions.update(sessionId, { finishedAt: Date.now() })
+      await db.sessions.update(sessionId, { finishedAt: Date.now(), restTimer: undefined })
     })
+    cancelRestEnd()
     navigate(`/historico/${sessionId}`, { replace: true })
   }
 
@@ -271,6 +272,7 @@ export function SessionRun() {
       await db.sets.where('sessionId').equals(sessionId).delete()
       await db.sessions.delete(sessionId)
     })
+    cancelRestEnd()
     navigate('/', { replace: true })
   }
 
@@ -290,7 +292,7 @@ export function SessionRun() {
   const restBar = rest && (
     <div className={`rest-bar ${restLeft <= 0 ? 'over' : ''}`} role="timer" aria-live="polite">
       <div className="rest-fill" style={{ width: `${Math.max(0, Math.min(1, restLeft / rest.total)) * 100}%` }} />
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRest((r) => r && { ...r, end: r.end - 15000 })}>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRest({ ...rest, end: rest.end - 15000 })}>
         −15s
       </button>
       <span className="rest-time">
@@ -300,7 +302,7 @@ export function SessionRun() {
       <button
         type="button"
         className="btn btn-ghost btn-sm"
-        onClick={() => setRest((r) => r && { end: r.end + 15000, total: r.total + 15 })}
+        onClick={() => setRest({ end: rest.end + 15000, total: rest.total + 15 })}
       >
         +15s
       </button>
@@ -339,7 +341,7 @@ export function SessionRun() {
                 <button
                   type="button"
                   className="btn btn-block"
-                  onClick={() => setCardioClock((c) => ({ startedAt: null, accumulated: c.accumulated + Date.now() - c.startedAt! }))}
+                  onClick={() => setCardioClock({ startedAt: null, accumulated: cardioElapsedNow() })}
                 >
                   Pausar
                 </button>
@@ -349,7 +351,7 @@ export function SessionRun() {
                   className="btn btn-primary btn-block"
                   onClick={() => {
                     unlockAudio()
-                    setCardioClock((c) => ({ ...c, startedAt: Date.now() }))
+                    setCardioClock({ ...cardioClock, startedAt: Date.now() })
                   }}
                 >
                   {cardioElapsed > 0 ? 'Continuar' : 'Iniciar cronômetro'}

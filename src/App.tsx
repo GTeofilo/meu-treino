@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { ensureDbResponsive } from './db'
+import { isNative } from './native'
 import { ExerciseDetail } from './pages/ExerciseDetail'
 import { ExerciseForm } from './pages/ExerciseForm'
 import { Exercises } from './pages/Exercises'
@@ -96,11 +97,23 @@ function DbWatchdog() {
   if (!stuck) return null
   return (
     <div className="db-stuck" role="alert">
-      <strong>Os dados do app travaram no Chrome</strong>
-      <span>
-        Para destravar: Configurações do Android → Apps → Chrome → <b>Forçar parada</b>. Depois abra o Meu Treino de novo. Seus dados
-        não são perdidos.
-      </span>
+      {isNative() ? (
+        <>
+          <strong>Os dados do app não estão respondendo</strong>
+          <span>
+            Para destravar: Configurações do Android → Apps → Meu Treino → <b>Forçar parada</b>. Depois abra o app de novo. Seus dados
+            não são perdidos.
+          </span>
+        </>
+      ) : (
+        <>
+          <strong>Os dados do app travaram no Chrome</strong>
+          <span>
+            Para destravar: Configurações do Android → Apps → Chrome → <b>Forçar parada</b>. Depois abra o Meu Treino de novo. Seus
+            dados não são perdidos.
+          </span>
+        </>
+      )}
       <button type="button" className="btn btn-sm" onClick={() => location.reload()}>
         Tentar de novo
       </button>

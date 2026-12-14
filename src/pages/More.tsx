@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core'
 import { useEffect, useState } from 'react'
 import {
   DARK_ACCENTS,
@@ -10,9 +9,9 @@ import {
   type Appearance,
 } from '../appearance'
 import { PageHeader } from '../components/PageHeader'
-import { db, requestPersistentStorage, type Exercise } from '../db'
-
-const BACKUP_APP = 'meu-treino'
+import { BACKUP_APP, BACKUP_VERSION, checkBackup, type BackupData } from '../backup'
+import { db, requestPersistentStorage, type Exercise, type Program, type Session, type SetLog, type Workout } from '../db'
+import { isNative, saveTextFile } from '../native'
 
 const blobToDataUrl = (blob: Blob) =>
   new Promise<string>((resolve, reject) => {
@@ -26,9 +25,9 @@ async function exportBackup() {
   const exercises = await Promise.all(
     (await db.exercises.toArray()).map(async (e) => ({ ...e, media: e.media ? await blobToDataUrl(e.media) : undefined })),
   )
-  const data = {
+  const data: BackupData = {
     app: BACKUP_APP,
-    version: 1,
+    version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     exercises,
     programs: await db.programs.toArray(),
@@ -36,20 +35,20 @@ async function exportBackup() {
     sessions: await db.sessions.toArray(),
     sets: await db.sets.toArray(),
   }
-  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = `meu-treino-backup-${new Date().toISOString().slice(0, 10)}.json`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  await saveTextFile(`meu-treino-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(data), 'application/json')
 }
 
 async function importBackup(file: File): Promise<string> {
-  const data = JSON.parse(await file.text())
-  if (data?.app !== BACKUP_APP || !Array.isArray(data.exercises)) throw new Error('Arquivo não é um backup deste app.')
+  let raw: unknown
+  try {
+    raw = JSON.parse(await file.text())
+  } catch {
+    throw new Error('Arquivo não é um backup deste app.')
+  }
+  const data = checkBackup(raw)
   // Rebuild blobs before opening the transaction: awaiting fetch inside it would close it.
   const exercises: Exercise[] = await Promise.all(
-    data.exercises.map(async (e: Exercise & { media?: string }) => ({
+    (data.exercises as (Exercise & { media?: string })[]).map(async (e) => ({
       ...e,
       media: typeof e.media === 'string' ? await (await fetch(e.media)).blob() : undefined,
     })),
@@ -57,12 +56,12 @@ async function importBackup(file: File): Promise<string> {
   await db.transaction('rw', [db.exercises, db.programs, db.workouts, db.sessions, db.sets], async () => {
     await Promise.all([db.exercises.clear(), db.programs.clear(), db.workouts.clear(), db.sessions.clear(), db.sets.clear()])
     await db.exercises.bulkAdd(exercises)
-    await db.programs.bulkAdd(data.programs ?? [])
-    await db.workouts.bulkAdd(data.workouts ?? [])
-    await db.sessions.bulkAdd(data.sessions ?? [])
-    await db.sets.bulkAdd(data.sets ?? [])
+    await db.programs.bulkAdd(data.programs as Program[])
+    await db.workouts.bulkAdd(data.workouts as Workout[])
+    await db.sessions.bulkAdd(data.sessions as Session[])
+    await db.sets.bulkAdd(data.sets as SetLog[])
   })
-  return `Backup restaurado: ${data.workouts?.length ?? 0} treinos, ${data.sessions?.length ?? 0} sessões.`
+  return `Backup restaurado: ${data.workouts.length} treinos, ${data.sessions.length} sessões.`
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -78,7 +77,7 @@ const APK_URL = 'https://github.com/GTeofilo/meu-treino/releases/latest/download
 
 /** Link to the Android app: download on the website, update inside the installed app. */
 function AndroidApp() {
-  const native = Capacitor.isNativePlatform()
+  const native = isNative()
   return (
     <section className="card card-col">
       <h2 className="section-title">App Android</h2>
@@ -226,7 +225,11 @@ function DbDoctor() {
     req.onsuccess = () => location.reload()
     req.onerror = () => alert(`Não foi possível apagar: ${errText(req.error)}`)
     req.onblocked = () =>
-      alert('Outra janela ou aba do Meu Treino está usando os dados. Feche todas, force a parada do Chrome nas configurações do Android e tente de novo.')
+      alert(
+        isNative()
+          ? 'O banco de dados ainda está em uso. Feche o Meu Treino (tire-o da lista de apps recentes), abra de novo e tente outra vez.'
+          : 'Outra janela ou aba do Meu Treino está usando os dados. Feche todas, force a parada do Chrome nas configurações do Android e tente de novo.',
+      )
   }
 
   return (
@@ -283,7 +286,16 @@ export function More() {
             Seus dados ficam só neste celular. Exporte um backup de vez em quando (e antes de trocar de aparelho ou limpar
             os dados do navegador).
           </p>
-          <button type="button" className="btn btn-primary btn-block" onClick={() => exportBackup()}>
+          <button type="button" className="btn btn-primary btn-block" onClick={async () => {
+              setMessage('')
+              try {
+                await exportBackup()
+              } catch (err) {
+                // Closing the share sheet without picking a destination is not an error.
+                if (!/cancel/i.test(String((err as Error)?.message ?? err))) setMessage(`Erro ao exportar: ${errText(err)}`)
+              }
+            }}
+          >
             Exportar backup (.json)
           </button>
           <label className="btn btn-ghost btn-block">

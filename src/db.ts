@@ -74,6 +74,10 @@ export interface Session {
   cardio?: CardioPlan
   /** Aerobic work actually done. */
   cardioDone?: { minutes: number; modality?: string }
+  /** Running rest timer, kept here so it survives the app being closed by Android. */
+  restTimer?: { end: number; total: number }
+  /** Aerobic stopwatch state (same reason). */
+  cardioClock?: { startedAt: number | null; accumulated: number }
   /** Snapshot of the workout when the session started, so later edits don't rewrite history. */
   items: WorkoutItem[]
   startedAt: number
