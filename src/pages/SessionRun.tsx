@@ -6,7 +6,8 @@ import { CardioCard } from '../components/CardioCard'
 import { ExerciseMedia, ExerciseThumb } from '../components/ExerciseMedia'
 import { SwapPicker } from '../components/SwapPicker'
 import { db, type Session, type SetLog, type WorkoutItem } from '../db'
-import { cancelRestEnd, scheduleRestEnd } from '../native'
+import { buildLiveState, type LiveAction } from '../live'
+import { cancelRestEnd, liveStop, liveUpdate, onLiveAction, scheduleRestEnd } from '../native'
 import { cardioMinutes } from '../programs'
 import { setDefaults } from '../sets'
 import { formatClock, formatNumber, parseNumber } from '../utils'
@@ -158,6 +159,25 @@ export function SessionRun() {
     return () => clearTimeout(t)
   }, [restEnd, sessionId])
 
+  // Lock screen notification (APK): current exercise and set, weight/reps controls and rest.
+  const live = useMemo(
+    () =>
+      session && logs && !session.finishedAt
+        ? buildLiveState(session, logs, previous, (id) => byId.get(id)?.name ?? 'Exercício', openUid)
+        : null,
+    [session, logs, previous, byId, openUid],
+  )
+  useEffect(() => {
+    if (live) liveUpdate(live)
+  }, [live])
+  // Taps arrive at any time; they wait here until the session data is loaded.
+  const liveHandler = useRef<((a: LiveAction) => void) | null>(null)
+  const liveQueue = useRef<LiveAction[]>([])
+  useEffect(() => onLiveAction((a) => (liveHandler.current ? liveHandler.current(a) : liveQueue.current.push(a))), [])
+  useEffect(() => {
+    if (liveHandler.current && liveQueue.current.length) liveQueue.current.splice(0).forEach(liveHandler.current)
+  })
+
   if (session === null || (session && session.finishedAt)) {
     return <Navigate to={session ? `/historico/${sessionId}` : '/'} replace />
   }
@@ -210,12 +230,11 @@ export function SessionRun() {
       return
     }
     const def = defaultsFor(item, setIndex)
-    await upsert(item, setIndex, {
-      done: true,
-      weight: log?.weight ?? def.weight,
-      reps: log?.reps ?? def.reps,
-      at: Date.now(),
-    })
+    await completeSet(item, setIndex, { weight: log?.weight ?? def.weight, reps: log?.reps ?? def.reps })
+  }
+
+  const completeSet = async (item: WorkoutItem, setIndex: number, values: Pick<SetLog, 'weight' | 'reps'>) => {
+    await upsert(item, setIndex, { done: true, ...values, at: Date.now() })
     if (item.restSec > 0) setRest({ end: Date.now() + item.restSec * 1000, total: item.restSec })
   }
 
@@ -263,6 +282,7 @@ export function SessionRun() {
       await db.sessions.update(sessionId, { finishedAt: Date.now(), restTimer: undefined })
     })
     cancelRestEnd()
+    liveStop()
     navigate(`/historico/${sessionId}`, { replace: true })
   }
 
@@ -273,6 +293,7 @@ export function SessionRun() {
       await db.sessions.delete(sessionId)
     })
     cancelRestEnd()
+    liveStop()
     navigate('/', { replace: true })
   }
 
@@ -282,6 +303,25 @@ export function SessionRun() {
   const openExercise = (uid: string) => setParams({ ex: uid }, { state: { fromList: true } })
   const backToList = () => (fromList ? navigate(-1) : setParams({}, { replace: true }))
   const goTo = (uid: string) => setParams({ ex: uid }, { replace: true, state: location.state })
+
+  /** Buttons on the lock screen notification (always the latest handler, so it sees current data). */
+  // oxlint-disable-next-line react/refs
+  liveHandler.current = (a: LiveAction) => {
+    const idx = session.items.findIndex((it) => it.uid === a.uid)
+    const item = session.items[idx]
+    if (!item) return
+    if (a.type === 'next') {
+      const next = session.items[idx + 1]
+      if (next) goTo(next.uid)
+      return
+    }
+    if (a.setIndex < 0) return
+    const values = { weight: a.weight ?? null, reps: a.reps ?? null }
+    const k = key(a.uid, a.setIndex)
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([dk]) => dk !== k)))
+    if (a.type === 'values') upsert(item, a.setIndex, values)
+    else if (!logMap.get(k)?.done) completeSet(item, a.setIndex, values)
+  }
 
   const totalSets = session.items.reduce((acc, it) => acc + Math.max(it.sets, 1), 0)
   const doneSets = session.items.reduce((acc, it) => acc + Math.min(doneFor(it), it.sets), 0)

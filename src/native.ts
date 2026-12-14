@@ -2,10 +2,11 @@
  * Native (Capacitor APK) integrations. On the website every function falls back to the
  * browser behaviour or does nothing.
  */
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Share } from '@capacitor/share'
+import type { LiveAction, LiveState } from './live'
 
 export const isNative = () => Capacitor.isNativePlatform()
 
@@ -58,6 +59,48 @@ export async function scheduleRestEnd(at: number): Promise<void> {
     })
   } catch {
     /* notifications are a bonus: the in-app timer still works */
+  }
+}
+
+/* ---------------- workout on the lock screen ---------------- */
+
+interface WorkoutLivePlugin {
+  update(state: LiveState): Promise<void>
+  stop(): Promise<void>
+  addListener(event: 'action', cb: (a: LiveAction) => void): Promise<PluginListenerHandle>
+}
+
+const WorkoutLive = registerPlugin<WorkoutLivePlugin>('WorkoutLive')
+let lastLive = ''
+
+/** Shows/updates the ongoing workout notification (APK only). Skips identical updates. */
+export async function liveUpdate(state: LiveState): Promise<void> {
+  const json = JSON.stringify(state)
+  if (!isNative() || json === lastLive || !(await canNotify())) return
+  lastLive = json
+  try {
+    await WorkoutLive.update(state)
+  } catch {
+    lastLive = '' // e.g. app went to the background before the first start: retry on the next change
+  }
+}
+
+export async function liveStop(): Promise<void> {
+  if (!isNative()) return
+  lastLive = ''
+  try {
+    await WorkoutLive.stop()
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Notification button taps. Returns the unsubscribe function. */
+export function onLiveAction(cb: (a: LiveAction) => void): () => void {
+  if (!isNative()) return () => {}
+  const handle = WorkoutLive.addListener('action', cb)
+  return () => {
+    handle.then((h) => h.remove())
   }
 }
 

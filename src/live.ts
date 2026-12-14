@@ -1,0 +1,90 @@
+/** What the lock screen notification shows during a workout (pure, no database access). */
+import type { Session, SetLog } from './db'
+import { cardioMinutes } from './programs'
+import { setDefaults } from './sets'
+
+export interface LiveState {
+  exercise: string
+  detail: string
+  /** Workout item shown; empty when there is none. */
+  uid: string
+  /** Set to register, -1 when there is none (exercise or workout complete). */
+  setIndex: number
+  weight?: number
+  reps?: number
+  restSec: number
+  /** Rest end (epoch ms), 0 when not resting. */
+  restEnd: number
+  sessionStart: number
+  /** Name of the next exercise; absent on the last one. */
+  nextLabel?: string
+}
+
+/** Tap on a notification button, sent back by the native side. */
+export interface LiveAction {
+  type: 'values' | 'done' | 'next'
+  uid: string
+  setIndex: number
+  weight?: number
+  reps?: number
+}
+
+export function buildLiveState(
+  session: Pick<Session, 'items' | 'startedAt' | 'restTimer' | 'cardio' | 'cardioDone'>,
+  logs: SetLog[],
+  previous: Map<string, SetLog[]> | undefined,
+  nameOf: (exerciseId: string) => string,
+  openUid: string | null,
+): LiveState {
+  const items = session.items
+  const done = (uid: string) => logs.filter((l) => l.itemUid === uid && l.done).length
+  const base = { restSec: 0, restEnd: session.restTimer?.end ?? 0, sessionStart: session.startedAt, uid: '', setIndex: -1 }
+
+  if (openUid === 'cardio' && session.cardio) {
+    return { ...base, exercise: 'Aeróbico', detail: session.cardioDone ? `${session.cardioDone.minutes} min registrados` : `Meta: ${cardioMinutes(session.cardio)}` }
+  }
+
+  const idx = Math.max(
+    items.findIndex((it) => it.uid === openUid),
+    openUid ? -1 : items.findIndex((it) => done(it.uid) < it.sets),
+  )
+  const item = items[idx]
+  if (!item) {
+    return {
+      ...base,
+      exercise: 'Todas as séries feitas',
+      detail: session.cardio && !session.cardioDone ? `Falta o aeróbico (${cardioMinutes(session.cardio)})` : 'Abra o app para finalizar o treino',
+    }
+  }
+
+  const next = items[idx + 1]
+  const logAt = (i: number) => logs.find((l) => l.itemUid === item.uid && l.setIndex === i)
+  const rows = Math.max(item.sets, ...logs.filter((l) => l.itemUid === item.uid).map((l) => l.setIndex + 1))
+  let setIndex = -1
+  for (let i = 0; i < rows; i++) {
+    if (!logAt(i)?.done) {
+      setIndex = i
+      break
+    }
+  }
+
+  const common = {
+    ...base,
+    exercise: nameOf(item.exerciseId),
+    uid: item.uid,
+    restSec: item.restSec,
+    nextLabel: next ? nameOf(next.exerciseId) : undefined,
+  }
+  if (setIndex < 0) return { ...common, detail: `Exercício concluído · ${done(item.uid)} séries` }
+
+  const log = logAt(setIndex)
+  const def = setDefaults(item, setIndex, previous?.get(item.exerciseId), logAt)
+  const label = setIndex < item.sets ? `Série ${setIndex + 1} de ${item.sets}` : `Série extra ${setIndex + 1}`
+  return {
+    ...common,
+    setIndex,
+    detail: `${label} · meta ${item.reps}`,
+    weight: log?.weight ?? def.weight ?? undefined,
+    reps: log?.reps ?? def.reps ?? undefined,
+  }
+}

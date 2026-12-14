@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom'
-import { ensureDbResponsive } from './db'
-import { isNative } from './native'
+import { db, ensureDbResponsive } from './db'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { isNative, liveStop } from './native'
 import { ExerciseDetail } from './pages/ExerciseDetail'
 import { ExerciseForm } from './pages/ExerciseForm'
 import { Exercises } from './pages/Exercises'
@@ -35,6 +36,7 @@ export default function App() {
   return (
     <div className="app">
       <DbWatchdog />
+      <LiveCleanup />
       <Routes>
         <Route path="/" element={<Workouts />} />
         <Route path="/treinos/novo" element={<WorkoutEdit key="novo" />} />
@@ -119,4 +121,13 @@ function DbWatchdog() {
       </button>
     </div>
   )
+}
+
+/** Removes the lock screen workout notification when no workout is in progress. */
+function LiveCleanup() {
+  const active = useLiveQuery(() => db.sessions.filter((s) => !s.finishedAt).count(), [])
+  useEffect(() => {
+    if (active === 0) liveStop()
+  }, [active])
+  return null
 }
