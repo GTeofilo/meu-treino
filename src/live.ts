@@ -18,6 +18,11 @@ export interface LiveState {
   sessionStart: number
   /** Name of the next exercise; absent on the last one. */
   nextLabel?: string
+  /**
+   * What the card shows after "Próximo", so it switches at once even while the app is asleep in
+   * the background (the app catches up when it runs again).
+   */
+  nextState?: Omit<LiveState, 'nextState'>
 }
 
 /** Tap on a notification button, sent back by the native side. */
@@ -29,13 +34,29 @@ export interface LiveAction {
   reps?: number
 }
 
+type LiveSession = Pick<Session, 'items' | 'startedAt' | 'restTimer' | 'cardio' | 'cardioDone'>
+
 export function buildLiveState(
-  session: Pick<Session, 'items' | 'startedAt' | 'restTimer' | 'cardio' | 'cardioDone'>,
+  session: LiveSession,
   logs: SetLog[],
   previous: Map<string, SetLog[]> | undefined,
   nameOf: (exerciseId: string) => string,
   openUid: string | null,
 ): LiveState {
+  const state: LiveState = stateFor(session, logs, previous, nameOf, openUid)
+  const idx = session.items.findIndex((it) => it.uid === state.uid)
+  const next = idx >= 0 ? session.items[idx + 1] : undefined
+  if (next) state.nextState = stateFor(session, logs, previous, nameOf, next.uid)
+  return state
+}
+
+function stateFor(
+  session: LiveSession,
+  logs: SetLog[],
+  previous: Map<string, SetLog[]> | undefined,
+  nameOf: (exerciseId: string) => string,
+  openUid: string | null,
+): Omit<LiveState, 'nextState'> {
   const items = session.items
   const done = (uid: string) => logs.filter((l) => l.itemUid === uid && l.done).length
   const base = { restSec: 0, restEnd: session.restTimer?.end ?? 0, sessionStart: session.startedAt, uid: '', setIndex: -1 }

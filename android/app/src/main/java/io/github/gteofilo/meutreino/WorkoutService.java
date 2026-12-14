@@ -58,6 +58,8 @@ public class WorkoutService extends Service {
         long sessionStart;
         /** Name of the next exercise, null on the last one. */
         String nextLabel;
+        /** What to show after "Próximo" (sent by the app ahead of time). */
+        State nextState;
     }
 
     static final double WEIGHT_STEP = 2.5;
@@ -101,6 +103,9 @@ public class WorkoutService extends Service {
     /** Last ± tap on the card: app updates arriving right after it must not undo the new value. */
     private long lastEditAt;
     private String lastEditKey = "";
+    /** Exercise left with "Próximo": late updates still showing it are ignored for a while. */
+    private String leftUid;
+    private long leftAt;
 
     @Override
     public void onCreate() {
@@ -151,6 +156,11 @@ public class WorkoutService extends Service {
 
     void apply(State s) {
         State old = state;
+        if (leftUid != null) {
+            // The app may still be asleep and send the exercise we just left: keep the new one.
+            if (s.uid.equals(leftUid) && SystemClock.uptimeMillis() - leftAt < 5000) return;
+            leftUid = null;
+        }
         if (s.restEnd > 0) lastRestEnd = s.restEnd;
         if (old != null && editKey(s).equals(lastEditKey) && SystemClock.uptimeMillis() - lastEditAt < 2000) {
             s.weight = old.weight;
@@ -231,7 +241,18 @@ public class WorkoutService extends Service {
         State s = state;
         if (s == null) return;
         if (ACTION_NEXT.equals(action)) {
-            if (s.nextLabel != null) emit("next", s);
+            if (s.nextLabel == null) return;
+            emit("next", s);
+            State n = s.nextState;
+            if (n != null) {
+                // Switch right away; the app follows when it runs.
+                n.restEnd = Math.max(n.restEnd, s.restEnd);
+                leftUid = s.uid;
+                leftAt = SystemClock.uptimeMillis();
+                state = n;
+                render();
+                scheduleRestOver();
+            }
             return;
         }
         if (s.setIndex < 0) return;

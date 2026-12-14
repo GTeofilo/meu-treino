@@ -64,23 +64,9 @@ public class WorkoutLivePlugin extends Plugin {
 
     @PluginMethod
     public void update(PluginCall call) {
-        WorkoutService.State s = new WorkoutService.State();
-        s.exercise = call.getString("exercise", "Treino");
-        s.detail = call.getString("detail", "");
-        s.uid = call.getString("uid", "");
-        Number setIndex = number(call, "setIndex");
-        Number weight = number(call, "weight");
-        Number reps = number(call, "reps");
-        Number restSec = number(call, "restSec");
-        Number restEnd = number(call, "restEnd");
-        Number sessionStart = number(call, "sessionStart");
-        s.setIndex = setIndex != null ? setIndex.intValue() : -1;
-        s.weight = weight != null ? weight.doubleValue() : null;
-        s.reps = reps != null ? reps.intValue() : null;
-        s.restSec = restSec != null ? restSec.intValue() : 0;
-        s.restEnd = restEnd != null ? restEnd.longValue() : 0;
-        s.sessionStart = sessionStart != null ? sessionStart.longValue() : System.currentTimeMillis();
-        s.nextLabel = call.getString("nextLabel");
+        WorkoutService.State s = parseState(call.getData());
+        org.json.JSONObject next = call.getData().optJSONObject("nextState");
+        if (next != null) s.nextState = parseState(next);
 
         WorkoutService service = WorkoutService.instance;
         if (service != null) {
@@ -98,9 +84,30 @@ public class WorkoutLivePlugin extends Plugin {
         }
     }
 
+    private static WorkoutService.State parseState(org.json.JSONObject o) {
+        WorkoutService.State s = new WorkoutService.State();
+        s.exercise = o.optString("exercise", "Treino");
+        s.detail = o.optString("detail", "");
+        s.uid = o.optString("uid", "");
+        Number setIndex = number(o, "setIndex");
+        Number weight = number(o, "weight");
+        Number reps = number(o, "reps");
+        Number restSec = number(o, "restSec");
+        Number restEnd = number(o, "restEnd");
+        Number sessionStart = number(o, "sessionStart");
+        s.setIndex = setIndex != null ? setIndex.intValue() : -1;
+        s.weight = weight != null ? weight.doubleValue() : null;
+        s.reps = reps != null ? reps.intValue() : null;
+        s.restSec = restSec != null ? restSec.intValue() : 0;
+        s.restEnd = restEnd != null ? restEnd.longValue() : 0;
+        s.sessionStart = sessionStart != null ? sessionStart.longValue() : System.currentTimeMillis();
+        s.nextLabel = o.has("nextLabel") && !o.isNull("nextLabel") ? o.optString("nextLabel") : null;
+        return s;
+    }
+
     /** Any JSON number (PluginCall.getDouble/getInt skip Long values such as timestamps). */
-    private static Number number(PluginCall call, String name) {
-        Object v = call.getData().opt(name);
+    private static Number number(org.json.JSONObject o, String name) {
+        Object v = o.opt(name);
         return v instanceof Number ? (Number) v : null;
     }
 

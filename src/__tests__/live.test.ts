@@ -30,6 +30,13 @@ describe('buildLiveState', () => {
     expect(s).toMatchObject({ weight: 40, reps: 10 })
   })
 
+  it('leva a prévia do próximo exercício para o botão Próximo', () => {
+    const s = buildLiveState(session(), [log('a', 0, true)], undefined, nameOf, null)
+    expect(s.nextState).toMatchObject({ exercise: 'Remada baixa', uid: 'b', setIndex: 0, detail: 'Série 1 de 3 · meta 8-12' })
+    expect(s.nextState?.nextLabel).toBeUndefined()
+    expect(buildLiveState(session(), [], undefined, nameOf, 'b').nextState).toBeUndefined()
+  })
+
   it('usa o exercício aberto na tela', () => {
     const s = buildLiveState(session(), [], undefined, nameOf, 'b')
     expect(s).toMatchObject({ exercise: 'Remada baixa', setIndex: 0, reps: 8 })
