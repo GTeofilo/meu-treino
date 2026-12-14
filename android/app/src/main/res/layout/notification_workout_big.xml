@@ -164,7 +164,7 @@
                 android:singleLine="true" />
         </LinearLayout>
 
-        <!-- Music: song (with notification access) and player controls. -->
+        <!-- Music: wide player controls across the card. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -175,41 +175,49 @@
             <TextView
                 android:id="@+id/live_track"
                 style="@style/TextAppearance.Compat.Notification"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:singleLine="true" />
+                android:singleLine="true"
+                android:textSize="18sp" />
 
             <Button
                 android:id="@+id/live_prev"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
                 android:contentDescription="Música anterior"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:padding="0dp"
-                android:text="⏮" />
+                android:text="⏮"
+                android:textSize="20sp" />
 
             <Button
                 android:id="@+id/live_play"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
                 android:contentDescription="Tocar ou pausar música"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:padding="0dp"
-                android:text="⏯" />
+                android:text="⏯"
+                android:textSize="20sp" />
 
             <Button
                 android:id="@+id/live_music_next"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
                 android:contentDescription="Próxima música"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:padding="0dp"
-                android:text="⏭" />
+                android:text="⏭"
+                android:textSize="20sp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

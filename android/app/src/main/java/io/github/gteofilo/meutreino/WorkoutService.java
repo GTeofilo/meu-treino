@@ -397,7 +397,7 @@ public class WorkoutService extends Service {
         String title = music != null ? music.title() : null;
         String artist = music != null ? music.artist() : null;
         Boolean playing = music != null ? music.playing() : null;
-        big.setTextViewText(R.id.live_track, title != null ? "♪ " + title + (artist != null ? " · " + artist : "") : "♪ Música");
+        big.setTextViewText(R.id.live_track, title != null ? "♪ " + title + (artist != null ? " · " + artist : "") : "♪");
         big.setTextViewText(R.id.live_play, playing == null ? "⏯" : playing ? "⏸" : "▶");
         big.setOnClickPendingIntent(R.id.live_prev, buttonIntent(ACTION_MUSIC_PREV));
         big.setOnClickPendingIntent(R.id.live_play, buttonIntent(ACTION_MUSIC_PLAY));
